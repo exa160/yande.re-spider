@@ -7,39 +7,83 @@
 <details>
 <summary>点击展开查看截图</summary>
 
-| 首页瀑布流 | NSFW模式 | 暗黑模式 |
+| 首页瀑布流 | NSFW友好模式 | 暗黑模式 |
 |:---:|:---:|:---:|
-| ![首页](docs/pic/homepage.png) | ![NSFW](docs/pic/nsfwmode.png) | ![暗黑模式](docs/pic/darkmode.png) |
+| ![首页](docs/pic/homepage.png) | ![NSFW友好模式](docs/pic/nsfwmode.png) | ![暗黑模式](docs/pic/darkmode.png) |
 
 | 详情页 | 标签分类 | 标签缓存 |
 |:---:|:---:|:---:|
 | ![详情页](docs/pic/detail_view.png) | ![标签功能](docs/pic/tag_cache.png) | ![标签缓存](docs/pic/tag_update.png) |
 
-| 标签搜索订阅 | 批量下载 | 配置页面 |
+| 标签搜索订阅 | 批量下载 | 下载管理 |
 |:---:|:---:|:---:|
-| ![标签搜索订阅](docs/pic/tag_search_subscribe.png) | ![批量下载](docs/pic/download_select.png) | ![配置](docs/pic/config.png) |
+| ![标签搜索订阅](docs/pic/tag_search_subscribe.png) | ![批量下载](docs/pic/download_select.png) | ![下载](docs/pic/download.png) |
 
-| NSFW模式 | 下载管理 | 移动端适配 | 移动端适配 |
-|:---:|:---:|:---:|:---:|
-| ![NSFW](docs/pic/nsfwmode.png) | ![下载](docs/pic/download.png) | ![移动端](docs/pic/download_select_mobile.png) | ![移动端](docs/pic/download_mobile.png) |
+| 高级查询 | 收藏夹详情 | 移动端适配 |
+|:---:|:---:|:---:|
+| ![高级查询](docs/pic/advanced_query.png) | ![收藏夹详情](docs/pic/folder_detail.png) | ![移动端](docs/pic/download_mobile.png) |
 
 </details>
 
 ## 主要功能
 
-- ✅ yande.re 图片批量下载（多线程 + 断点续传）
-- ✅ 瀑布流图库 + 高级查询（本地 tag 默认精确匹配，`pan*` 前缀通配、`p*n` 中间通配，与 yande.re DSL 一致）
-- ✅ 使用docker部署，支持MeriaDB/SQLite
-- ✅ NSFW 友好模式，省流模式
-- ✅ 数据库缓存，根据tag下载时相同ID不会重复下载
-- ✅ 标签收藏夹管理（支持在线/本地数量缓存）
-- ✅ 收藏夹定时调度（按 cron 表达式自动拉取新图入下载队列，增量/最大两种模式）
-- **我的最爱**：图片级收藏（在线 + 本地），所有图片右下角展示爱心；非本地图片加入即自动下载
-- **随机浏览**：本地图片随机抽样浏览，支持配置开关
+### 浏览
+
+- **三种图库视图**：在线（yande.re 实时拉取）/ 本地（仅已下载）/ 收藏夹（tag 与目录）
+- **瀑布流 + 视口懒加载**：只有滚动到视口内的图片才会请求预览图，并发上限可配
+- **统一的骨架屏**：未触发加载 / 加载中 / 加载失败三态视觉统一，失败可一键重试
+- **高级查询**：按评分、分辨率、比例、格式、文件大小、像素量、tag 等组合筛选
+  （本地 tag 默认精确匹配，支持 `pan*` 前缀通配、`p*n` 中间通配，与 yande.re DSL 一致）
+- **大图详情页**：原图浏览、上一张/下一张、展开详情、tag 一键检索
+
+### 收藏与整理
+
+- **收藏夹**：按 tag 或本地目录组织，磁贴内嵌随机预览图，缓存在线/本地数量
+- **定时调度**：按 cron 表达式自动拉取新图入下载队列，支持增量 / 最大两种模式，可立即执行
+- **我的最爱**：图片级收藏，所有图片右下角展示爱心；收藏非本地图会自动进入下载队列
+- **随机浏览 / 最近下载**：以虚拟磁贴形式插入收藏夹一级页，随机抽样已下载图片
+
+### 下载
+
+- **批量下载**：并发队列、断点续传、失败自动重试、可选 MD5 校验
+- **任务管理页**：按「全部 / 下载中 / 已完成 / 错误 / 已取消」分组，实时进度与速度、失败重试、记录清理
+- **预览图三级链**：命中缓存 → 由本地原图生成 → 远端下载并缓存；任一环节失败自动回退并提示重试
+- **数据库缓存**：根据 tag 下载时相同 ID 不会重复下载
+
+### 体验
+
+- **夜间模式**：全局 Element Plus 暗色适配，含组件级配色、故障速查表与新增适配流程
+- **NSFW 友好模式（安全模式）**：非 Safe 评级图片自动模糊
+- **省流模式**：不主动加载预览图，滚动到才拉取，节省流量与磁盘 IO
+- **移动端适配**：单列瀑布流 + 圆点菜单 + 详情弹窗方向自适应
+- **统一滚动位置策略**：返回收藏夹 / 切换视图回到顶部，不再"闪一下"与上下位移
+
+### 部署与配置
+
+- **Docker 一键部署**（多阶段构建），数据库可选 **SQLite / MariaDB**
+- **代理三态**：关闭 / 自定义（http、socks5）/ 系统代理（后端进程环境变量）
+- **请求头可视化编辑**：图形化配置 yande.re 请求头
+- **Windows 桌面客户端**：NSIS 安装器，配置与数据保存在用户目录
 
 **使用注意**：
-- 无法直连yande站时，需要自行准备梯子（见 [代理配置说明](docs/proxy-config.md)）
-- 未对文件名做uuid转换，请勿直接将该服务放至外网
+- 无法直连 yande 站时，需要自行准备梯子（见 [代理配置说明](docs/proxy-config.md)）
+- 未对文件名做 uuid 转换，请勿直接将该服务放至外网
+
+## 最近更新（v1.2 → v1.3.1）
+
+| 领域 | 更新内容 |
+|------|---------|
+| 瀑布流 | 列数只由容器宽度决定，不再随图片数量折叠（末行不满不再整体缩放） |
+| 瀑布流 | 预览图加载动效统一：idle / loading / failed 三态骨架 + 主题化刷动（夜间改用微弱提亮，避免刺眼频闪） |
+| 收藏夹 | 一级页改为等宽 CSS Grid（磁贴等高、末行不参差）；详情弹窗方向自适应；超宽屏/窄屏统一列数策略 |
+| 收藏夹 | 列表与逐 folder 预览拆分、预览按视口懒加载、返回一级页定位到当前文件夹 |
+| 体验 | 统一滚动位置策略：返回收藏夹 / 切换视图回到顶部，不再"闪一下"与上下位移 |
+| 收藏 | 我的最爱 v2（图片级收藏 + 虚拟磁贴 + 自动下载）、随机浏览、最近下载 |
+| 调度 | 收藏夹定时调度（cron）+ 立即执行 + 搜索；修复保存收藏夹误清游标 |
+| 下载 | 新增 MD5 校验开关（修复部分图片永久重试失败）；任务并发 / 重启恢复 / 取消 |
+| 主题 | 全局 Element Plus 2.13 暗色适配（[夜间模式方案](docs/dark-mode.md)）、骨架刷动色主题化 |
+| 配置 | 代理三态模式、请求头可视化编辑、标签缓存与定时配置完善 |
+| 数据 | 本地标签统计批量 upsert + 空闲门禁，SQLite 开启 WAL；tagme 图片标签可从 yande.re 更新 |
 
 ## 代理配置
 
@@ -55,7 +99,6 @@ UI 提供 **三态代理模式**：
 Docker 部署时 `docker-compose.yml` 已默认透传 `HTTP_PROXY` 等环境变量（仅在 UI 选「系统代理」时生效）。
 
 详见 [docs/proxy-config.md](docs/proxy-config.md)。
-
 
 ## 快速开始
 
@@ -95,8 +138,6 @@ npm run dev
 docker compose -f docker-compose.yml up -d
 ```
 
-镜像版本与构建策略详见下方 [分支与发布策略](#分支与发布策略) 章节。
-
 #### 方式 B：手动部署
 
 ```bash
@@ -118,95 +159,67 @@ uvicorn service:main_app --host 0.0.0.0 --port 8000 --workers 2
 - 全部入口（前端 + API）：http://localhost:8000
 - API 文档：http://localhost:8000/docs
 
-## 分支与发布策略
+### 部署模式与配置路径
 
-> 代码从开发到上线的完整路径，对应 `.github/workflows/docker-build-push.yml` 的触发器。
+| 部署模式 | 安装目录 | 用户配置目录 |
+|----------|----------|--------------|
+| 开发模式（`uvicorn ... --reload`） | 仓库根 | `~/.config/yande-spider`（POSIX）/ `%APPDATA%\yande-spider`（Windows） |
+| PyInstaller 客户端 | `sys._MEIPASS` 父目录 | `%APPDATA%\yande-spider` |
+| Docker 服务 | `/app` | 由 `YANDE_USER_CONFIG_DIR=/app` 覆盖 |
 
-### 分支层级
-
-| 分支 | 角色 | 触发 Docker 镜像 |
-|------|------|------------------|
-| `feature/<name>` | 主开发分支，新功能在此实现 | （本地构建） |
-| `next_feature` | 新特性验证专用分支（与 `feature` 区分） | （本地构建） |
-| `next_dev` | 多功能集成验证 | `dev-<sha>` + 浮动 `dev` |
-| `next` | RC 验证 | `rc-<sha>`（**无浮动指针**） |
-| `vX.Y.Z` tag | 正式发布 | `X.Y.Z` + 浮动 `latest` |
-
-### 完整流程
-
-```
-feature/<name>  ──┐
-feature/<name2> ──┼─→  next_dev  ──→  next  ──→  vX.Y.Z tag  ──→  latest
-feature/<name3> ──┘
-```
-
-1. 从 `feature` 拉新分支开发，完成后 MR 合入 `next_dev` 集成验证
-2. 多个功能在 `next_dev` 验证通过后，`next_dev` 合入 `next` 作为 RC
-3. RC 验证通过后，打 `vX.Y.Z` tag 发布为 latest
-
-> **RC 无浮动指针的设计原因**：强制显式选择 SHA，避免自动化脚本误把 RC 镜像拉进生产。`rc-<sha>` 是给测试人员人肉验证用的，不是给自动化用的。
-
-## 数据流程
-
-### 在线模式
-1. 用户浏览时，数据自动保存到数据库（down_flag=False）
-2. 下载完成后，down_flag 更新为 True
-3. 支持按评分、分辨率、格式等条件过滤
-
-### 本地模式
-1. 仅显示数据库中 down_flag=True 的记录
-2. 从本地文件加载预览图和原图
-3. 支持省流模式（不加载预览图）
+> `config.yaml` 跟随**用户配置目录**，`downloads/` `data/` `logs/` 跟随**安装目录**。
+> 启动日志里的 `Config:` 行会打印实际生效的配置文件路径，便于一眼确认路径解析正确。
 
 ## 架构设计
 
-详见 [docs/design.md](docs/design.md)
-
-## 重构记录
-
-- [refactor-2026-05-17.md](docs/refactor-2026-05-17.md) - 图片预览优化、后端架构重组、前端交互改进
-- [refactor-2026-05-02.md](docs/refactor-2026-05-02.md) - 批量下载、down_flag、YandeApi重试机制等修复
-- [refactor-2026-04-28.md](docs/refactor-2026-04-28.md) - 导入路径和常量管理标准化
+- 后端分层：`api/` → `services/` → `dao/`，统一响应 `BaseResponse` + `APIException` + `ErrMsg`
+- 前端：Vue 3 `<script setup>` + Element Plus + Pinia，路由 `/`（图库）、`/download`（下载）、`/config`（配置）
+- 数据库：SQLite / MariaDB，图片文件按 yande.re ID 命名存放，数据库只做索引与去重
+- 详见 [docs/design.md](docs/design.md)、[docs/structure.md](docs/structure.md)
 
 ## 开发计划
 
-### 近期功能
-- [x] 本地模式 tag 收藏夹管理
-- [x] 本地模式标签搜索强制 AND 逻辑
-- [x] 收藏夹在线数量 XML API 获取
-- [x] 下载器 MD5 失败只警告
-- [x] 下载器断点续传优化
-- [x] 本地 tag 默认精确匹配 + 通配兼容（`pan*` 前缀、`p*n` 中间，与 yande.re DSL 一致，详见 [spec](docs/superpowers/specs/2026-07-18-local-tag-exact-match-design.md)）
-- [x] 收藏夹定时调度 UI 增强（立即执行 + 搜索）
-- [x] 请求头可视化编辑（配置页 Dialog，详见 [spec](docs/superpowers/specs/2026-07-28-headers-editor-design.md)）
-- [x] 全局 Element Plus 暗色模式适配
-- [x] 代理三态模式（关闭 / 自定义 / 系统代理，详见 [代理配置说明](docs/proxy-config.md)）
-- [_] 本地模式 tag 分组展示
+### 已完成（近期）
+
+- [x] 收藏夹定时调度 UI（立即执行 + 搜索）
+- [x] 请求头可视化编辑
+- [x] 全局夜间模式适配（Element Plus 2.13）
+- [x] 代理三态模式
+- [x] 本地 tag 精确匹配 + 通配兼容
+- [x] 我的最爱 v2 / 随机浏览 / 最近下载
+- [x] 收藏夹一级页网格化 + 详情弹窗方向自适应
+- [x] 统一滚动位置策略
+- [x] 瀑布流列数固定
+- [x] 瀑布流预览图骨架三态统一 + 主题化刷动
+
+### 进行中
+
+- [ ] 本地模式 tag 分组展示
 - [ ] 点击详情页中的 tag 快速跳转查询
 - [ ] 下载历史在数据库中记录
 
-### 架构优化
-- [x] 改为 uv 管理项目依赖
-- [x] Docker 多阶段构建优化
-- [x] Docker Compose 分离生产/开发配置
-- [x] 增加异步定时任务功能（根据 tag 定时启动下载器）
-- [x] DAO 异步化与配置简化（v1.1.7）
-- [x] helper 函数返回类型注解完整化
-- [ ] 多机部署优化：OBS 模式存储，Celery 托管下载器/定时任务
-- [ ] moebooru like 平台兼容
-- [ ] danbooru like 平台兼容
+### 架构与存储
 
-### 图片存储优化
-- [ ] 本地图片空间压缩（HEIF/AVIF 格式自动转换）
-
-### 远期计划
-- [x] **Windows 桌面客户端**（NSIS 安装器，已规划；详见 [Windows 客户端设计文档](docs/superpowers/specs/2026-08-05-windows-client-design.md)）
+- [ ] 多机部署优化：OBS 模式存储，Celery 托管下载器 / 定时任务
+- [ ] moebooru / danbooru 平台兼容
+- [ ] 本地图片空间压缩（HEIF / AVIF 自动转换）
 - [ ] 跨平台桌面客户端（macOS / Linux，二期）
-- [ ] 移动端适配优化
 
 ### 已知问题
-- [ ] 省流模式本地失效
-- [ ] 本地 tag 数量刷新慢
+
+- [ ] 省流模式下本地预览仍有冗余请求
+- [ ] 本地 tag 数量刷新较慢
+
+## 文档索引
+
+| 文档 | 内容 |
+|------|------|
+| [docs/design.md](docs/design.md) | 架构设计详解 |
+| [docs/structure.md](docs/structure.md) | 目录结构与分层职责 |
+| [docs/dark-mode.md](docs/dark-mode.md) | 夜间模式适配方案与故障速查表 |
+| [docs/proxy-config.md](docs/proxy-config.md) | 代理配置说明 |
+| [docs/release.md](docs/release.md) | 版本与发布流程 |
+| [docs/superpowers/specs/](docs/superpowers/specs/) | 各项功能的设计文档 |
 
 ## 许可证
 
