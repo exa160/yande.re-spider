@@ -2578,12 +2578,16 @@ html.dark-mode .top-toolbar {
   font-size: 12px;
 }
 
-.mode-buttons :deep(.el-button:hover) {
+/* hover 态只作用于未选中的按钮：
+   否则 `:hover`（特异性 0,4,0）会盖过 `.el-button--primary` 的 `color: white`（0,3,0）
+   → 鼠标悬停在「已选中」的标签上时变成蓝底蓝字，文字完全看不见。 */
+.mode-buttons :deep(.el-button:hover:not(.el-button--primary)) {
   color: #409EFF;
   border-color: #409EFF;
 }
 
-.mode-buttons :deep(.el-button--primary) {
+.mode-buttons :deep(.el-button--primary),
+.mode-buttons :deep(.el-button--primary:hover) {
   background: #409EFF;
   border-color: #409EFF;
   color: white;

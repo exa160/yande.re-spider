@@ -46,8 +46,13 @@ html, body {
   --text-secondary: #606266;
   --text-muted: #909399;
   --border-color: #e4e7ed;
-  --skeleton-bg: #e8e8e8;
-  --skeleton-shimmer: #f0f0f0;
+  /* 骨架（瀑布流 tile 占位块）：
+     - 底色不透明：日间从页面底 #f5f7fa 起略微调低 → #f0f2f5，
+       占位卡片与网页底同属一档浅灰，只保留一档明度差的轮廓感
+     - 刷动统一用白色高光（不做反相）：日间 0.5，夜间降到 0.08 微弱提亮 */
+  --skeleton-bg: #f0f2f5;
+  --skeleton-sweep: rgba(255, 255, 255, 0.5);       /* 瀑布流 tile：日间白高光 */
+  --skeleton-sweep-soft: rgba(255, 255, 255, 0.28); /* 收藏夹磁贴 / 磁贴网格 */
   --hover-bg: #f5f7fa;
 }
 
@@ -62,7 +67,10 @@ html, body {
   --text-muted: #707070;
   --border-color: #404040;
   --skeleton-bg: #3d3d3d;
-  --skeleton-shimmer: #4d4d4d;
+  /* 夜间：仍是白色高光，但降到 0.08 微弱提亮
+     （避免 50% 白高光在深底上形成刺眼频闪） */
+  --skeleton-sweep: rgba(255, 255, 255, 0.08);
+  --skeleton-sweep-soft: rgba(255, 255, 255, 0.08);
   --hover-bg: #3d3d3d;
 }
 

@@ -262,7 +262,7 @@ onUnmounted(() => {
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(var(--bg-primary-rgb, 255, 255, 255), 0.35),
+    var(--skeleton-sweep-soft, rgba(255, 255, 255, 0.35)),
     transparent
   );
   animation: folder-grid-shimmer 1.4s infinite;

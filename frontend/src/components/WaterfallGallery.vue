@@ -49,30 +49,39 @@
               <el-icon><Check /></el-icon>
             </div>
 
-            <!-- 图片 -->
-            <el-image
-              :key="image.id"
-              :src="getPreviewUrl(image)"
-              :alt="image.id.toString()"
-              fit="cover"
-              class="waterfall-image"
-              :style="{ height: getPlaceholderHeight(image) + 'px' }"
-              :class="{
-                'fade-in': !loadingImages.has(image.id) || loadedImages.has(image.id),
-                'safe-blur': safeMode && image.rating !== 'Safe'
-              }"
-              @error="handleImageError(image)"
-              @load="handleImageLoad(image)"
-            >
-              <template #error>
-                <div class="image-error">
-                  <el-icon><Picture /></el-icon>
-                </div>
-              </template>
-              <template #placeholder>
-                <div v-if="loadingImages.has(image.id)" class="image-placeholder skeleton-shimmer"></div>
-              </template>
-            </el-image>
+            <!-- 图片容器：高度由这里统一控制，el-image / 骨架层都绝对定位铺满 -->
+            <div class="waterfall-media" :style="{ height: getPlaceholderHeight(image) + 'px' }">
+              <!-- idle 时不渲染 el-image：避免 <img src=""> 触发 EP 的 error 通道，
+                   把「还没开始加载」误渲染成「加载失败」 -->
+              <el-image
+                v-if="imageState(image) !== 'idle'"
+                :key="image.id"
+                :src="getPreviewUrl(image)"
+                :alt="image.id.toString()"
+                fit="cover"
+                class="waterfall-image"
+                :class="{
+                  'fade-in': imageState(image) === 'loaded',
+                  'safe-blur': safeMode && image.rating !== 'Safe'
+                }"
+                @error="handleImageError(image)"
+                @load="handleImageLoad(image)"
+              >
+                <!-- error 插槽留空：错误标识统一由下面的骨架层承载（避免两层叠加、避免重复背景） -->
+              </el-image>
+
+              <!-- 自有骨架层：idle / loading / failed 都盖在这里，视觉统一 -->
+              <div
+                v-if="imageState(image) !== 'loaded'"
+                class="tile-skeleton"
+                :class="{ 'is-failed': imageState(image) === 'failed', 'is-static': saveDataMode }"
+              >
+                <!-- 仅失败态显示错误标识；idle / loading 态不显示任何图标 -->
+                <el-icon v-if="imageState(image) === 'failed'" class="tile-skeleton-icon">
+                  <Picture />
+                </el-icon>
+              </div>
+            </div>
 
             <!-- 重试按钮 -->
             <div v-if="shouldShowRetry(image)" class="retry-button" @click="(e) => handleImageRetry(image, e)">
@@ -760,6 +769,18 @@ const getRatingType = (rating) => {
   return types[rating] || 'info'
 }
 
+// 单一真相源：UI 展示状态一律由它推导
+// idle    = 还没轮到（未进视口 / 省流模式）→ 不渲染 el-image，只显示骨架
+// loading = 已放行真实 URL、尚未 settle
+// loaded  = 加载成功
+// failed  = 真实失败（fallback 链也失败）
+const imageState = (image) => {
+  if (loadedImages.value.has(image.id)) return 'loaded'
+  if (failedImages.value.has(image.id)) return 'failed'
+  if (srcEnabled.value.has(image.id)) return 'loading'
+  return 'idle'
+}
+
 const getPreviewUrl = (image) => {
   // 已加载的图片始终显示，不受省流模式影响
   const isLoaded = loadedImages.value.has(image.id)
@@ -987,7 +1008,7 @@ onUnmounted(() => {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.5) 50%,
+    var(--skeleton-sweep, rgba(0, 0, 0, 0.08)) 50%,
     transparent 100%
   );
   animation: shimmer 1.5s infinite;
@@ -1048,7 +1069,18 @@ onUnmounted(() => {
   z-index: 10;
 }
 
+/* 图片容器：承载高度，el-image 与骨架层都绝对定位铺满 */
+.waterfall-media {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+/* el-image 铺满 media 容器（原来靠 inline height + 100% 宽） */
 .waterfall-item .el-image {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   display: block;
@@ -1056,44 +1088,70 @@ onUnmounted(() => {
   touch-action: pan-y pinch-zoom;  /* 允许垂直滚动和双指缩放 */
 }
 
-.waterfall-item .el-image__placeholder,
-.waterfall-item .el-image__error {
-  height: 100%;
-  background: var(--skeleton-bg, #f5f7fa);
+/* 图片淡入效果 */
+.waterfall-image {
+  /* 容器不再整体透明：否则会把骨架层一起藏掉（加载中透明底无动效） */
+  opacity: 1;
+}
+
+/* 只对真正的 <img> 做淡入，placeholder wrapper 不受影响 */
+.waterfall-image :deep(.el-image__inner) {
+  opacity: 0;
+  transition: opacity 0.4s ease-in-out;
+}
+
+.waterfall-image.fade-in :deep(.el-image__inner) {
+  opacity: 1;
+}
+
+/* 骨架层：单一职责类，不再与 .skeleton-shimmer 同元素叠加
+   层叠顺序（.waterfall-item 内，骨架层不设 z-index，靠 DOM 顺序保证）：
+   DOM 顺序 = .selection-indicator → .waterfall-media(el-image → .tile-skeleton) → .retry-button → .image-info-overlay
+   即 el-image < .tile-skeleton < .retry-button(z-index 20) / .image-info-overlay / .selection-indicator(z-index 10)
+   ⚠️ 禁止给 .tile-skeleton 加 z-index：.image-info-overlay 没有 z-index，骨架提层会盖住信息层 */
+.tile-skeleton {
+  position: absolute;
+  inset: 0;
+  background: var(--skeleton-bg, #e8e8e8);
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-/* 懒加载骨架屏 */
-.waterfall-item .el-image__placeholder {
+/* 整图左右刷动（与页面级骨架 .skeleton-shimmer 同一套关键帧与观感） */
+.tile-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: linear-gradient(
     90deg,
-    var(--skeleton-bg, #f0f0f0) 0%,
-    var(--skeleton-shimmer, #e0e0e0) 50%,
-    var(--skeleton-bg, #f0f0f0) 100%
+    transparent 0%,
+    var(--skeleton-sweep, rgba(0, 0, 0, 0.08)) 50%,
+    transparent 100%
   );
-  background-size: 200% 100%;
-  animation: placeholder-shimmer 1.5s infinite;
+  animation: shimmer 1.5s infinite;
 }
 
-@keyframes placeholder-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
+/* 失败：停止刷动，底色压暗，居中错误标识 */
+.tile-skeleton.is-failed {
+  filter: brightness(0.94);
 }
 
-/* 图片淡入效果 */
-.waterfall-image {
-  opacity: 0;
-  transition: opacity 0.4s ease-in-out;
+.tile-skeleton.is-failed::after {
+  animation: none;
 }
 
-.waterfall-image.fade-in {
-  opacity: 1;
+.tile-skeleton-icon {
+  position: relative;   /* 高于 ::after 刷动层 */
+  color: var(--text-muted, #909399);
+  font-size: 20px;
+  opacity: 0.6;
+}
+
+/* 省流模式：不刷动（用户明确不要流量，静态底色即可） */
+.tile-skeleton.is-static::after {
+  animation: none;
 }
 
 /* 安全模式模糊 - 非 Safe 图片 */
@@ -1144,33 +1202,6 @@ html.dark-mode .waterfall-image.safe-blur :deep(.el-image__inner) {
   bottom: 0;
   background: rgba(64, 158, 255, 0.15);
   pointer-events: none;
-}
-
-.image-error,
-.image-placeholder {
-  width: 100%;
-  height: 100%;
-  min-height: 200px;
-  background: var(--skeleton-bg, #f0f0f0);
-  background-size: 200% 100%;
-  animation: placeholder-shimmer 1.5s infinite;
-}
-
-.image-error {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-muted, #909399);
-  background: var(--skeleton-bg, #f5f7fa);
-  width: 100%;
-  height: 100%;
-}
-
-.image-placeholder {
-  position: relative;
-  width: 100%;
-  height: 100%;
 }
 
 /* 图片信息悬浮层 - 始终显示。

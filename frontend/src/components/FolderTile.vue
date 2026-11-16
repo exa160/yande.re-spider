@@ -434,7 +434,7 @@ watch(() => props.saveDataMode, async (newMode) => {
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(var(--bg-primary-rgb, 255, 255, 255), 0.28),
+    var(--skeleton-sweep-soft, rgba(255, 255, 255, 0.28)),
     transparent
   );
   animation: folder-tile-shimmer 1.4s infinite;

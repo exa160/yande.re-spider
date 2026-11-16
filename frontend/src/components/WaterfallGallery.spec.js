@@ -137,7 +137,7 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       const wrapper = factory()
       await wrapper.vm.$nextTick()
       await triggerAllIntersecting()
-      expect(wrapper.findAll('.image-placeholder').length).toBe(2)
+      expect(wrapper.findAll('.tile-skeleton').length).toBe(2)
       expect(wrapper.findAll('.retry-button').length).toBe(0)
     })
 
@@ -147,7 +147,7 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       await triggerAllIntersecting()
       await elImageAt(wrapper, 0).vm.$emit('load')
       await wrapper.vm.$nextTick()
-      expect(wrapper.findAll('.image-placeholder').length).toBe(1)
+      expect(wrapper.findAll('.tile-skeleton').length).toBe(1)
       expect(wrapper.findAll('.waterfall-item')[0].classes()).toContain('image-loaded')
     })
 
@@ -157,7 +157,12 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       await triggerAllIntersecting()
       await elImageAt(wrapper, 0).vm.$emit('error')
       await flushPromises()
-      expect(wrapper.findAll('.image-placeholder').length).toBe(1)
+      // 失败态仍是一张「骨架卡」：失败的图保留骨架（并标记 is-failed），
+      // 未失败的另一张仍是普通加载中骨架 → 仍处于加载占位态的只有 1 张。
+      expect(wrapper.findAll('.tile-skeleton').length).toBe(2)
+      expect(wrapper.findAll('.tile-skeleton:not(.is-failed)').length).toBe(1)
+      expect(wrapper.findAll('.tile-skeleton.is-failed').length).toBe(1)
+      expect(wrapper.findAll('.tile-skeleton-icon').length).toBe(1)
       expect(wrapper.findAll('.retry-button').length).toBe(1)
       expect(api.get).toHaveBeenCalledWith('/gallery/cache/preview/local/1')
       expect(api.get).toHaveBeenCalledWith('/gallery/cache/preview/fetch/1')
@@ -172,7 +177,7 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       await triggerAllIntersecting()
       vi.advanceTimersByTime(30_000)
       await wrapper.vm.$nextTick()
-      expect(wrapper.findAll('.image-placeholder').length).toBe(2)
+      expect(wrapper.findAll('.tile-skeleton').length).toBe(2)
       expect(wrapper.findAll('.retry-button').length).toBe(0)
       vi.useRealTimers()
     })
@@ -184,7 +189,7 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       await triggerAllIntersecting()
       vi.advanceTimersByTime(60_000)
       await wrapper.vm.$nextTick()
-      expect(wrapper.findAll('.image-placeholder').length).toBe(2)
+      expect(wrapper.findAll('.tile-skeleton').length).toBe(2)
       expect(wrapper.findAll('.retry-button').length).toBe(0)
       vi.useRealTimers()
     })
@@ -200,7 +205,7 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       expect(wrapper.findAll('.retry-button').length).toBe(1)
       await wrapper.findAll('.retry-button')[0].trigger('click')
       await flushPromises()
-      expect(wrapper.findAll('.image-placeholder').length).toBe(2)
+      expect(wrapper.findAll('.tile-skeleton').length).toBe(2)
     })
 
     it('T7 retry 失败：mock api 抛错 → 重新显示 reload 按钮', async () => {
@@ -227,7 +232,7 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       await wrapper.setProps({ images: [] })
       await wrapper.vm.$nextTick()
       expect(wrapper.findAll('.retry-button').length).toBe(0)
-      expect(wrapper.findAll('.image-placeholder').length).toBe(0)
+      expect(wrapper.findAll('.tile-skeleton').length).toBe(0)
     })
   })
 
@@ -257,6 +262,121 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       await flushPromises()
       expect(wrapper.findAll('.retry-button').length).toBe(0)
     })
+  })
+})
+
+// =============================================================================
+// 预览图骨架层（idle / loading / failed）
+//
+// 设计文档：docs/superpowers/specs/2026-11-16-waterfall-preview-skeleton-design.md §6.2
+//
+// 核心契约：
+//   - idle（未进 srcEnabled）**不渲染 el-image**，只渲染 .tile-skeleton（与 loading 视觉一致）
+//   - loading 渲染 el-image + .tile-skeleton
+//   - failed 渲染 .tile-skeleton.is-failed + .tile-skeleton-icon + .retry-button
+//   - loaded 时 .tile-skeleton 消失，但 .waterfall-media 的高度保持不变（不跳版）
+// =============================================================================
+describe('WaterfallGallery - 预览图骨架层（idle / loading / failed）', () => {
+  const skeletonClasses = (wrapper, i = 0) =>
+    wrapper.findAll('.tile-skeleton').at(i).classes().slice().sort()
+
+  const mediaHeight = (wrapper, i = 0) =>
+    wrapper.findAll('.waterfall-media').at(i).element.style.height
+
+  it('N1 未进入 srcEnabled（未触发加载）：只有骨架，无 el-image / 无错误图标 / 无重试按钮', async () => {
+    const wrapper = factory()
+    await wrapper.vm.$nextTick()
+    await flushPromises()
+    // 刻意不触发 IntersectionObserver → srcEnabled 为空 → 全部处于 idle
+    expect(wrapper.findAll('.tile-skeleton').length).toBe(2)
+    expect(wrapper.findAll('.tile-skeleton-icon').length).toBe(0)
+    expect(wrapper.findAll('.retry-button').length).toBe(0)
+    expect(wrapper.findAllComponents({ name: 'ElImage' }).length).toBe(0)
+  })
+
+  it('N2 进入 srcEnabled（加载中）：骨架 + el-image 均渲染，无错误图标', async () => {
+    const wrapper = factory()
+    await wrapper.vm.$nextTick()
+    await triggerAllIntersecting()
+    expect(wrapper.findAll('.tile-skeleton').length).toBe(2)
+    expect(wrapper.findAllComponents({ name: 'ElImage' }).length).toBe(2)
+    expect(wrapper.findAll('.tile-skeleton-icon').length).toBe(0)
+  })
+
+  it('N3 idle 与 loading 的骨架结构一致（class 集合相同，除 is-static 外无差异）', async () => {
+    const wrapper = factory()
+    await wrapper.vm.$nextTick()
+    await flushPromises()
+
+    const idleClasses = skeletonClasses(wrapper, 0)
+    // idle 态：骨架已在，但 el-image 未渲染
+    expect(wrapper.findAllComponents({ name: 'ElImage' }).length).toBe(0)
+
+    await triggerAllIntersecting()
+    const loadingClasses = skeletonClasses(wrapper, 0)
+
+    const strip = (list) => list.filter((c) => c !== 'is-static')
+    expect(strip(idleClasses)).toEqual(strip(loadingClasses))
+  })
+
+  it('N4 真实 @error：骨架标记 is-failed + 错误图标 + 重试按钮，且骨架仍在', async () => {
+    const wrapper = factory()
+    await wrapper.vm.$nextTick()
+    await triggerAllIntersecting()
+    await elImageAt(wrapper, 0).vm.$emit('error')
+    await flushPromises()
+
+    expect(wrapper.findAll('.tile-skeleton.is-failed').length).toBe(1)
+    expect(wrapper.findAll('.tile-skeleton-icon').length).toBe(1)
+    expect(wrapper.findAll('.retry-button').length).toBe(1)
+    // 失败态仍是「一张骨架卡」，不塌陷
+    expect(wrapper.findAll('.tile-skeleton').length).toBe(2)
+  })
+
+  it('N5 @load 成功：骨架消失，但 .waterfall-media 高度仍等于 getPlaceholderHeight', async () => {
+    const images = [mkImage(1), mkImage(2)]
+    const wrapper = factory({ images })
+    await wrapper.vm.$nextTick()
+    await triggerAllIntersecting()
+    await elImageAt(wrapper, 0).vm.$emit('load')
+    await wrapper.vm.$nextTick()
+
+    // 加载成功的那张：骨架已消失
+    expect(wrapper.findAll('.tile-skeleton').length).toBe(1)
+    // 高度未随骨架消失而塌陷
+    const expected = `${wrapper.vm.getPlaceholderHeight(images[0])}px`
+    expect(mediaHeight(wrapper, 0)).toBe(expected)
+  })
+
+  it('N6 省流模式：全部 tile 为静态骨架，不渲染 el-image，也不发起任何预览请求', async () => {
+    const wrapper = factory({ saveDataMode: true })
+    await wrapper.vm.$nextTick()
+    await triggerAllIntersecting()
+
+    const skeletons = wrapper.findAll('.tile-skeleton')
+    expect(skeletons.length).toBe(2)
+    skeletons.forEach((sk) => expect(sk.classes()).toContain('is-static'))
+    expect(wrapper.findAll('.tile-skeleton.is-static').length).toBe(2)
+    expect(wrapper.findAllComponents({ name: 'ElImage' }).length).toBe(0)
+    expect(api.get).not.toHaveBeenCalled()
+  })
+
+  it('N7 高度稳定性：idle → loading → loaded 全程 .waterfall-media 的 inline height 不变', async () => {
+    const wrapper = factory()
+    await wrapper.vm.$nextTick()
+    await flushPromises()
+
+    const idleHeight = mediaHeight(wrapper, 0)
+    expect(idleHeight).not.toBe('')
+
+    await triggerAllIntersecting()
+    const loadingHeight = mediaHeight(wrapper, 0)
+    expect(loadingHeight).toBe(idleHeight)
+
+    await elImageAt(wrapper, 0).vm.$emit('load')
+    await wrapper.vm.$nextTick()
+    const loadedHeight = mediaHeight(wrapper, 0)
+    expect(loadedHeight).toBe(idleHeight)
   })
 })
 

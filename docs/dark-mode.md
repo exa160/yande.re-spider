@@ -47,6 +47,9 @@ onMounted(() => {
 | `--text-muted` | `#909399` | `#707070` |
 | `--border-color` | `#e4e7ed` | `#404040` |
 | `--hover-bg` | `#f5f7fa` | `#3d3d3d` |
+| `--skeleton-bg` | `#f0f2f5` | `#3d3d3d` |
+| `--skeleton-sweep` | `rgba(255,255,255,0.5)` | `rgba(255,255,255,0.08)` |
+| `--skeleton-sweep-soft` | `rgba(255,255,255,0.28)` | `rgba(255,255,255,0.08)` |
 
 > ⚠️ **关键认知**：这些是**项目自定义变量**，与 Element Plus 的 `--el-*` 变量体系完全独立。
 
@@ -308,7 +311,39 @@ EP 表格**多层元素各自有白底**，需逐层覆盖：
 .dark-mode .card-error { background: #3d1f1f; }  /* 深色 */
 ```
 
----
+### 4.9 骨架屏刷动色（2026-11-16 新增 / 2026-11-16 修订）
+
+**规则：刷动统一用白色高光**（不做反相）—— 日间 `0.5`，夜间降到 `0.08` 微弱提亮，
+避免 50% 白高光在深色底上形成刺眼频闪。
+
+| 变量 | 日间 | 夜间 | 用途 |
+|------|------|------|------|
+| `--skeleton-sweep` | `rgba(255,255,255,0.5)`（白高光） | `rgba(255,255,255,0.08)`（微弱提亮） | 瀑布流 tile 骨架 `.tile-skeleton::after`、整页骨架 `.skeleton-shimmer` |
+| `--skeleton-sweep-soft` | `rgba(255,255,255,0.28)` | `rgba(255,255,255,0.08)` | 收藏夹磁贴 `.folder-preview-cell.is-pending::after`、磁贴网格 `.folder-grid-skeleton-preview::after` |
+
+```css
+/* WaterfallGallery.vue / FolderTile.vue / FolderGrid.vue 统一写法 */
+background: linear-gradient(
+  90deg,
+  transparent,
+  var(--skeleton-sweep, rgba(255, 255, 255, 0.5)),
+  transparent
+);
+```
+
+**底色（占位块）**：保持**不透明**，靠与页面底的一档明度差形成卡片轮廓。
+
+| 变量 | 日间 | 夜间 | 说明 |
+|------|------|------|------|
+| `--skeleton-bg` | `#f0f2f5` | `#3d3d3d` | 瀑布流 tile 占位块 + 整页首屏骨架 `.skeleton-item` 共用 |
+| `--bg-primary` | `#f5f7fa` | `#1a1a1a` | 页面底；日间由 `#f5f7fa` 略微调低 → 与骨架 `#e8e8e8` 同属一档浅灰，卡片轮廓更自然 |
+
+> ⚠️ **为什么夜间要换成亮带**：50% 白高光叠加在夜间骨架底色 `#3d3d3d` 上会形成**刺眼白闪**（对比度突变 ≈ 4:1），整屏骨架同时刷动时表现为持续频闪。
+
+> ⚠️ **历史坑 1**：`FolderTile.vue` / `FolderGrid.vue` 曾写
+> `rgba(var(--bg-primary-rgb, 255,255,255), 0.28)`，而 **`--bg-primary-rgb` 从未在 `App.vue` 定义**
+> → 永远回退成白色 → 夜间磁贴骨架白闪、**日间磁贴骨架（底色 `#fff`）完全不可见**。
+> 现已统一改用 `--skeleton-sweep-soft`（日间暗带 / 夜间亮带），同时修好夜间白闪与日间无动效两个问题。
 
 ## 5. 新增组件 / 新增页面的适配流程
 
@@ -354,6 +389,9 @@ EP 表格**多层元素各自有白底**，需逐层覆盖：
 | 标签白色 | 无 `.el-tag` 暗色规则 | 按 type 各配深色版 |
 | scoped 组件内 `:deep(.dark-mode)` 不生效 | Vue3 `:deep()` 无法向上穿透 | 移到 App.vue 全局样式 |
 | `filter: brightness()` 无效 | 对蓝色按钮肉眼不可察 | 改用绝对色值覆盖颜色 |
+| **夜间骨架刷动刺眼白闪** | 高光带写死 `rgba(255,255,255,0.5)`，未随主题切换 | 用 `var(--skeleton-sweep)`，夜间为亮带 `rgba(255,255,255,.10)`（见 §4.9） |
+| 日间骨架刷动偏弱 | 白色高光叠在浅色底（`#f0f2f5`）上对比度低（Δ≈7/255） | 保持白高光 0.5；若需更明显，把日间 `--skeleton-bg` 调深（如 `#e8e8e8`，Δ≈11）或提高 alpha |
+| 磁贴骨架日间无动效 / 夜间白闪 | `rgba(var(--bg-primary-rgb, 255,255,255), .28)`，但 `--bg-primary-rgb` **从未定义** → 恒为白色 | 改用 `var(--skeleton-sweep-soft)` |
 
 ---
 
