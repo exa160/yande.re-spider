@@ -1,7 +1,7 @@
 <template>
   <div ref="pageRootRef" class="gallery-page">
     <!-- 顶部工具栏 -->
-    <div class="top-toolbar">
+    <div ref="topToolbarRef" class="top-toolbar">
       <!-- 搜索框 + 模式按钮 -->
       <div class="toolbar-left" ref="toolbarLeftRef">
         <el-button-group class="mode-buttons">
@@ -736,61 +736,67 @@ const downloadTooltipText = computed(() => {
 let unsubscribeDownloadCompleted = null
 const safeMode = ref(localStorage.getItem('safe_mode') !== 'false')
 const mobileMenuExpanded = ref(false)
-const mobileMenuActive = ref(false)
 const toolbarLeftRef = ref(null)
-const triggerUpdate = ref(0)
+const topToolbarRef = ref(null)
 
-// 右边按钮的估算宽度（固定值，避免反馈循环）
-const RIGHT_BUTTON_WIDTH = 112 // 单个按钮 + gap
-const RIGHT_MOBILE_MENU_WIDTH = 48 // 圆点菜单按钮宽度
+// 右侧按钮是否收进圆点菜单。
+//
+// 由 measureToolbarOverflow() 决定：该函数读取一次真实布局（offsetWidth）后写回本 ref。
+// 它**不是** computed —— 旧实现在 computed getter 内写 mobileMenuActive（副作用），
+// 又靠 triggerUpdate + ResizeObserver 间接触发重算，属于「副作用 computed + layout
+// thrashing」反模式；现改为显式 ref + 离散时机测量，滞回逻辑内聚在函数里，可读且无反馈环。
+const useMobileMenu = ref(false)
 
-// 检测是否需要使用移动端圆点菜单（两边按钮重叠时）
-const useMobileMenu = computed(() => {
-  if (typeof window === 'undefined') return false
+// 右侧「完整按钮组」（夜间模式 + 下载入口 + 配置 + 间距）的估算宽度。
+// 用固定估算值而非实测，避免「测量 → 折叠 → 宽度变化 → 再测量」的反馈循环。
+const RIGHT_FULL_WIDTH = 112
+// 滞回带半宽（px）：折叠阈值与展开阈值相差 2× 此值，避免容器宽度在临界点反复横跳。
+const OVERLAP_THRESHOLD = 20
 
+/**
+ * 测量工具栏左右按钮是否重叠，决定右侧是否收进圆点菜单。
+ *
+ * 滞回（避免临界点抖动）：
+ *   - 未折叠 → 仅当「左侧内容 + 完整右侧」放不下（>= 容器 + 阈值）才折叠
+ *   - 已折叠 → 仅当「左侧内容 + 完整右侧」明显放得下（< 容器 - 阈值）才展开
+ *   - 之间 → 维持当前状态
+ *
+ * 读取 offsetWidth 会触发同步布局，故只在「挂载 / 工具栏尺寸变化」这类离散时机调用，
+ * 绝不放进响应式 computed。
+ */
+const measureToolbarOverflow = () => {
   const leftEl = toolbarLeftRef.value
-  if (!leftEl) return false
+  const toolbar = topToolbarRef.value
+  if (!leftEl || !toolbar) return
 
-  void triggerUpdate.value
-
-  // 只测量左边的宽度，右边用固定值估算
-  const getChildrenWidth = (el) => {
-    return Array.from(el.children).reduce((sum, child) => {
-      return sum + child.offsetWidth + 12
-    }, 0)
+  // 左侧内容宽度：各子元素实际宽度 + 间距之和
+  let leftWidth = 0
+  for (const child of leftEl.children) {
+    leftWidth += child.offsetWidth + 12
   }
+  // 可用宽度：工具栏宽度减去左右内边距（各 20px）
+  const containerWidth = toolbar.offsetWidth - 40
 
-  const leftWidth = getChildrenWidth(leftEl)
-  const toolbar = leftEl.closest('.top-toolbar')
-  const containerWidth = toolbar ? toolbar.offsetWidth - 40 : window.innerWidth - 40
-
-  // 滞回区间
-  const threshold = 20
-
-  // 根据当前状态决定使用哪个右边宽度
-  const rightWidth = mobileMenuActive.value ? RIGHT_MOBILE_MENU_WIDTH : RIGHT_BUTTON_WIDTH
-  const totalWidth = leftWidth + rightWidth
-
-  const shouldShow = totalWidth >= containerWidth + threshold
-  const shouldHide = leftWidth + RIGHT_BUTTON_WIDTH < containerWidth - threshold
-
-  if (mobileMenuActive.value) {
-    mobileMenuActive.value = !shouldHide
-  } else {
-    mobileMenuActive.value = shouldShow
+  if (useMobileMenu.value) {
+    // 已折叠：完整右侧按钮明显放得下时才展开（滞回下界）
+    if (leftWidth + RIGHT_FULL_WIDTH < containerWidth - OVERLAP_THRESHOLD) {
+      useMobileMenu.value = false
+    }
+  } else if (leftWidth + RIGHT_FULL_WIDTH >= containerWidth + OVERLAP_THRESHOLD) {
+    // 未折叠：放不下时收进圆点菜单（滞回上界）
+    useMobileMenu.value = true
   }
+}
 
-  return mobileMenuActive.value
-})
-
-// 监听窗口大小变化，使用 ResizeObserver 检测 toolbar 宽度变化
+// 工具栏尺寸变化（窗口 resize 等）时由 ResizeObserver 触发重测。
+// observe 的回调只负责「调用测量函数」，不再有 triggerUpdate 这层间接触发。
 let toolbarResizeObserver = null
 onMounted(() => {
-  const toolbar = document.querySelector('.top-toolbar')
-  if (toolbar) {
-    toolbarResizeObserver = new ResizeObserver(() => {
-      triggerUpdate.value++
-    })
+  // 首次测量：挂载后 template ref 已就绪，直接测一次
+  measureToolbarOverflow()
+  const toolbar = topToolbarRef.value
+  if (toolbar && typeof ResizeObserver !== 'undefined') {
+    toolbarResizeObserver = new ResizeObserver(() => measureToolbarOverflow())
     toolbarResizeObserver.observe(toolbar)
   }
 })
