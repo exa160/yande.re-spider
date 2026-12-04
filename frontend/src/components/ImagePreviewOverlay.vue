@@ -802,8 +802,12 @@ onUnmounted(() => {
   justify-content: center;
 }
 
-/* 下方坞形态：overlay 不再是 flex 居中（图片走绝对定位），并裁掉溢出 */
-.detail-layout-dock .image-preview-overlay {
+/* 下方坞形态：overlay 不再是 flex 居中（图片走绝对定位），并裁掉溢出。
+   注意：detail-layout-dock 与 image-preview-overlay 在**同一根元素**上
+   （template 里 class + :class 合并），必须用复合选择器（无空格）匹配自身；
+   原先误写为后代选择器 `.detail-layout-dock .image-preview-overlay`，
+   永远匹配不到 → 此规则一直是死规则，dock 形态的 overflow:hidden 从未生效。 */
+.image-preview-overlay.detail-layout-dock {
   display: block;
   padding: 0;
   overflow: hidden;
