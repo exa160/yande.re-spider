@@ -4,7 +4,6 @@
     class="folder-tile"
     :class="{ 'virtual-tile': folder.isVirtual, [`virtual-${folder.id}`]: folder.isVirtual, 'compact-mode': compactMode }"
     @click="$emit('click', folder)"
-    @long-press="onLongPress"
   >
     <!-- folder-preview-grid 渲染条件（修复问题 10）：
          - 真实磁贴（!isVirtual）永远渲染（保持瀑布流视觉节奏）
@@ -97,15 +96,7 @@ const props = defineProps({
   previewEpoch: { type: Number, default: 0 },
 })
 
-const emit = defineEmits(['click', 'long-press', 'visible'])
-
-// 虚拟磁贴（我的最爱 / 随机浏览）不弹编辑菜单：
-// 转发父组件事件之前先 short-circuit，让上层 @long-press handler 走 no-op。
-// 真实磁贴保持原有行为，原样转发事件。
-const onLongPress = (e) => {
-  if (props.folder?.isVirtual) return
-  emit('long-press', e, props.folder)
-}
+const emit = defineEmits(['click', 'visible'])
 
 // 预览图 URL：统一走同源 /cache/preview/{id}，与 WaterfallGallery.getPreviewUrl 同源。
 //
@@ -196,7 +187,6 @@ const measureTileWidth = () => {
       return
     }
   }
-  displayCount.value = 4
 }
 
 const displayedImages = computed(() =>

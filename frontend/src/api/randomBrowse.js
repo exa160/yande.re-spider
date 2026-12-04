@@ -54,5 +54,3 @@ export const randomBrowseApi = {
     return api.get('/random_browse/preview', { params })
   },
 }
-
-export default randomBrowseApi

@@ -12,9 +12,36 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref } from 'vue'
 
+// 必须 mock '@/api'：useFavoritesConfig 首次调用会真实 GET /config/favorites。
+// happy-dom 默认 origin 是 http://localhost:3000，本机后端恰好监听该端口 → 请求
+// 真的成功，异步响应在测试中途把刚设置的 enable* 开关覆盖回后端值（全量跑时
+// 时序抖动 → 随机 flake）。mock 后固定返回全关配置，行为可预期。
+vi.mock('@/api', () => ({
+  default: {
+    // 真实链路中响应拦截器已剥壳，useFavoritesConfig 读 res.data 即配置对象；
+    // 这里 mock 整个 api 模块（无拦截器），故 data 直接放配置字段。
+    get: vi.fn().mockResolvedValue({
+      data: {
+        enable_my_favorites: false,
+        enable_random_browse: false,
+        enable_recent_downloads: false,
+        enable_favorite_autodownload: true,
+        enable_favorite_folder: true,
+        button_mode: 'shown',
+        tile_size: 'adaptive',
+        preview_order: 'random',
+        include_online: false,
+      },
+    }),
+    post: vi.fn().mockResolvedValue({ data: {} }),
+    put: vi.fn().mockResolvedValue({ data: {} }),
+  },
+}))
+
 vi.mock('@/api/myFavorites', () => ({
   myFavoritesApi: {
     getPreview: vi.fn().mockResolvedValue({ data: { images: [] } }),
+    count: vi.fn().mockResolvedValue({ data: { count: 0 } }),
   },
 }))
 vi.mock('@/api/randomBrowse', () => ({
@@ -35,10 +62,19 @@ vi.mock('@/api/recentDownloads', () => ({
 import { myFavoritesApi } from '@/api/myFavorites'
 import { randomBrowseApi } from '@/api/randomBrowse'
 import { recentDownloadsApi } from '@/api/recentDownloads'
-import { useFavoritesConfig } from '@/composables/useFavoritesConfig'
+import { useFavoritesConfig, whenFavoritesConfigReady } from '@/composables/useFavoritesConfig'
 import { useFavoriteFoldersList } from '@/composables/useFavoriteFoldersList'
 
-beforeEach(() => {
+beforeEach(async () => {
+  // 隔离 LS：loadLegacyLocalStorage 每次 useFavoritesConfig() 都重读 LS，
+  // 不清会让上一个测试 watcher 写入的值泄漏到下一个测试
+  window.localStorage.clear()
+
+  // 先等 singleton 首次 GET /config/favorites 落定再设置测试值：
+  // 否则异步响应晚到会把测试刚设置的 tileSize/开关覆盖回后端值（A10 竞态）
+  useFavoritesConfig()
+  await whenFavoritesConfigReady()
+
   // 重置 singleton state 到默认值（避免跨测试污染）
   const cfg = useFavoritesConfig()
   cfg.enableMyFavorites.value = false
@@ -162,7 +198,11 @@ describe('useFavoriteFoldersList — 虚拟磁贴 + 预览图加载', () => {
   it('tileSize 变化时重新加载随机浏览预览图（limit 跟随 tileSize）', async () => {
     const cfg = useFavoritesConfig()
     cfg.enableRandomBrowse.value = true
-    cfg.tileSize.value = 'large'  // PREVIEW_COUNT_FOR_TILE_SIZE.large = 8
+    // tileSize 的事实来源是 localStorage（loadLegacyLocalStorage 在每次
+    // useFavoritesConfig() 调用时都会用 LS 值重置 ref），只改 ref 会在
+    // useFavoriteFoldersList 内部被重置回 'adaptive'，必须写 LS
+    window.localStorage.setItem('gallery_favorites_tile_size', '4')
+    cfg.tileSize.value = '4'  // PREVIEW_COUNT_FOR_TILE_SIZE['4'] = 4（验证 limit 真的跟随 tileSize）
 
     const realFolders = ref([])
     const page = ref(1)
@@ -174,7 +214,7 @@ describe('useFavoriteFoldersList — 虚拟磁贴 + 预览图加载', () => {
 
     await new Promise((r) => setTimeout(r, 0))
 
-    expect(randomBrowseApi.getPreview).toHaveBeenCalledWith(8, 123456)
+    expect(randomBrowseApi.getPreview).toHaveBeenCalledWith(4, 123456)
   })
 
   it('randomBrowseApi.getPreview 失败时 randomBrowsePreview 保持空数组（防降级）', async () => {

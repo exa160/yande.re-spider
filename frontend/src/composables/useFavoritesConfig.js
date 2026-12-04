@@ -219,21 +219,6 @@ export async function fetchRecentDownloadsCount() {
 }
 
 /**
- * 清除已完成下载记录（二级页「清除 N 天前记录」/「清空全部记录」按钮调用）
- *
- * @param {{mode: 'before_days'|'all', days?: number}} payload -
- *        { mode: 'before_days', days: 30 } 或 { mode: 'all' }
- * @returns {Promise<{deleted: number}>} 后端返回删除条数
- * @throws  {Error} 清除失败原样抛出（由调用方弹错误提示）
- */
-export async function clearRecentDownloads(payload) {
-  const res = await recentDownloadsApi.clear(payload)
-  // 清除成功后重刷角标（磁贴角标与二级页顶部记录数共用 recentDownloadsCount）
-  await fetchRecentDownloadsCount()
-  return res
-}
-
-/**
  * 把部分配置变更同步写回后端，并同步本地 state。
  *
  * @param {Record<string, any>} updates - snake_case 键值对（与后端契约一致）
@@ -264,6 +249,71 @@ export async function saveFavoritesConfig(updates) {
   // 同理：刚开启「最近下载」时拉取去重图片数（最近下载磁贴角标）
   if ('enable_recent_downloads' in updates && updates.enable_recent_downloads) {
     await fetchRecentDownloadsCount()
+  }
+}
+
+// —— 模块级串行队列（singleton）——
+// 为什么放在模块级而不是组件实例里：
+//   配置页既可能是路由页，也可能是 Gallery 里的 el-dialog（destroy-on-close，
+//   关闭即销毁 → 重开是**新实例**）。若链挂在实例上，「旧实例卸载时兜底提交」
+//   与「新实例的提交」会各走各的链并发 PUT，后到的旧快照会把新值盖回去。
+//   模块级单链 → 所有实例共用一条链，跨实例也严格串行。
+let favoritesSaveChain = Promise.resolve()
+let favoritesSavePending = false
+let favoritesSaveLatest = null
+let favoritesSaveError = null
+
+/**
+ * 串行提交收藏夹配置（同批多次提交合并成「最后一次」）
+ *
+ * 合并语义：payload 是**全量快照**，后到的 payload 天然包含前一次的所有改动，
+ * 因此只需保留最后一份；真正发请求时读的就是最新快照，不会「先旧后新」倒灌。
+ *
+ * @param {Record<string, any>} payload - snake_case 键值对（与后端契约一致）
+ * @returns {Promise<void>} 落盘成功后 resolve；失败 reject（原始错误）
+ */
+export function submitFavoritesConfig(payload) {
+  if (!payload || typeof payload !== 'object') return Promise.resolve()
+  favoritesSaveLatest = { ...payload }
+  favoritesSavePending = true
+  const run = favoritesSaveChain.then(runPendingFavoritesSave)
+  // 链本身吞掉失败：前一次失败不应把后续提交永久卡死；
+  // 但本次调用的 run 仍会把错误抛给调用方（用于回滚 + 提示）。
+  favoritesSaveChain = run.catch(() => {})
+  return run
+}
+
+/**
+ * 执行待发队列：把 pending 的那一份真正 PUT 掉。
+ * 失败时中断本轮，但**不清空** pending —— 期间排队的新意图交给下一个链节处理。
+ */
+async function runPendingFavoritesSave() {
+  let lastError = null
+  // 没有待发内容但上一次失败过：本次调用的 payload 已被上一次合并带走了，
+  // 必须把失败如实抛给调用方，否则「保存失败」会被静默吞掉。
+  if (!favoritesSavePending) {
+    if (favoritesSaveError) {
+      const e = favoritesSaveError
+      favoritesSaveError = null
+      throw e
+    }
+    return
+  }
+  while (favoritesSavePending) {
+    favoritesSavePending = false
+    const body = favoritesSaveLatest
+    favoritesSaveLatest = null
+    try {
+      await saveFavoritesConfig(body)
+      favoritesSaveError = null
+    } catch (e) {
+      lastError = e
+      break
+    }
+  }
+  if (lastError) {
+    favoritesSaveError = lastError
+    throw lastError
   }
 }
 

@@ -512,7 +512,7 @@ const loadTasks = async (showLoading = true) => {
     tasks.value = Array.isArray(body.data) ? body.data : []
     total.value = body.total || 0
   } catch (error) {
-    ElMessage.error('加载任务列表失败：' + (error?.response?.data?.message || error.message))
+    ElMessage.error('加载任务列表失败：' + error.message)
   } finally {
     if (showLoading) loading.value = false
   }
@@ -610,7 +610,7 @@ const openClearDialog = async () => {
   } catch (e) {
     clearDialogVisible.value = false
     ElMessage.error(
-      '加载清理预览失败：' + (e?.response?.data?.message || e.message)
+      '加载清理预览失败：' + e.message
     )
   } finally {
     clearPreviewLoading.value = false
@@ -668,7 +668,7 @@ const onRetryAllFailed = async () => {
     await refreshAll()
   } catch (e) {
     ElMessage.error(
-      '全部重试失败：' + (e?.response?.data?.message || e.message)
+      '全部重试失败：' + e.message
     )
   } finally {
     retryingAll.value = false
@@ -808,7 +808,7 @@ const onCardAction = async ({ action, task }) => {
     }
     await Promise.all([loadTasks(), loadCounts()])
   } catch (e) {
-    ElMessage.error(`${cfg.msg}失败：${e?.response?.data?.message || e.message}`)
+    ElMessage.error(`${cfg.msg}失败：${e.message}`)
   }
 }
 

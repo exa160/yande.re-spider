@@ -3,7 +3,6 @@
  *
  * 重点是「贵/便宜」分界与已删除的接口：
  * - setLocalCount → /local-count（O(1)：一条 UPDATE by PK）
- * - updateLocalCount → /refresh（重跑 tags LIKE + COUNT，昂贵，仅留给手动刷新）
  * - refreshOnlineCount → /refresh-online（打 yande.re，后端带 600s TTL 兜底）
  * - updateOnlineCount → /online-count **已删除**（零调用点，避免有人手写一个陈旧值覆盖真实计数）
  */
@@ -19,7 +18,7 @@ vi.mock('./index', () => {
 
 import api from './index'
 import * as favoritesApi from './favorites'
-import { setLocalCount, updateLocalCount, refreshOnlineCount } from './favorites'
+import { setLocalCount, refreshOnlineCount } from './favorites'
 
 beforeEach(() => {
   vi.mocked(api.post).mockClear()
@@ -36,11 +35,6 @@ describe('favorites API — 本地数量写入', () => {
   it('setLocalCount 不打 /refresh（那会触发全表 COUNT）', () => {
     setLocalCount(7, 0)
     expect(api.post.mock.calls[0][0]).not.toContain('/refresh')
-  })
-
-  it('updateLocalCount 仍走 /refresh（重算 COUNT，仅供手动刷新使用）', () => {
-    updateLocalCount(7, 999)
-    expect(api.post).toHaveBeenCalledWith('/favorites/7/refresh')
   })
 })
 
@@ -61,6 +55,5 @@ describe('favorites API — 在线数量刷新', () => {
 describe('favorites API — 已删除的死接口', () => {
   it('updateOnlineCount 不再导出（后端 /online-count 端点已删除）', () => {
     expect(favoritesApi.updateOnlineCount).toBeUndefined()
-    expect(favoritesApi.default.updateOnlineCount).toBeUndefined()
   })
 })

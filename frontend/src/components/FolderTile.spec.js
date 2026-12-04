@@ -440,20 +440,6 @@ describe('FolderTile', () => {
       expect(wrapper.text()).toContain('0')
     })
 
-    it('does not emit long-press event for virtual tiles (no edit menu)', async () => {
-      const wrapper = mount(FolderTile, {
-        props: { folder: { id: 'my-favorites', name: '我的最爱', isVirtual: true, local_count: 0 } },
-        global: {
-          stubs: {
-            'el-icon': { template: '<i><slot/></i>' },
-            'el-tag': { template: '<span class="el-tag-stub"><slot/></span>' },
-          },
-        },
-      })
-      await wrapper.find('.virtual-tile').trigger('long-press')
-      expect(wrapper.emitted('long-press')).toBeUndefined()
-    })
-
     it('renders normal tile for non-virtual folder (isVirtual=false)', () => {
       const wrapper = mount(FolderTile, {
         props: { folder: { id: 1, name: 'test', isVirtual: false, local_count: 1 } },

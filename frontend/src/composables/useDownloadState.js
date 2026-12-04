@@ -113,12 +113,6 @@ const onCompleted = (fn) => {
   return () => completedListeners.delete(fn)
 }
 
-/** 是否处于「下载中」态（含本地乐观标记） */
-const isActive = (imageId) => ACTIVE_STATES.has(states[imageId])
-
-/** 是否已下载（本次会话内下载完成；持久态仍以 image.down_flag 为准） */
-const isDownloaded = (imageId) => states[imageId] === 'downloaded'
-
 /**
  * 图片的最终下载态：'downloading' | 'paused' | 'downloaded' | 'none'
  *
@@ -363,17 +357,12 @@ export const useDownloadState = () => ({
   states: readonly(states),
   activeCount,
   downStateOf,
-  isActive,
-  isDownloaded,
   markQueued,
   reset,
   wake,
   sync,
   start,
   stop,
-  hasActiveStates,
   onCompleted,
   _resetForTest,
 })
-
-export default useDownloadState

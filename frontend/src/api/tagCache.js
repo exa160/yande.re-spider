@@ -17,14 +17,6 @@ export const tagCacheApi = {
     return api.get('/tag_cache/artists/stats')
   },
 
-  searchTags(keyword, limit = 20) {
-    return api.get('/tag_cache/tags/search', { params: { keyword, limit } })
-  },
-
-  searchArtists(keyword, limit = 20) {
-    return api.get('/tag_cache/artists/search', { params: { keyword, limit } })
-  },
-
   calculateLocalStats() {
     return api.post('/tag_cache/tags/calculate-local-stats')
   },

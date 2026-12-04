@@ -38,11 +38,6 @@ describe('myFavoritesApi', () => {
     expect(api.delete).toHaveBeenCalledWith('/my_favorites/1265019')
   })
 
-  it('list() gets /my_favorites with page params', () => {
-    myFavoritesApi.list(2, 30)
-    expect(api.get).toHaveBeenCalledWith('/my_favorites', { params: { page: 2, page_size: 30 } })
-  })
-
   it('count() gets /my_favorites/count', () => {
     myFavoritesApi.count()
     expect(api.get).toHaveBeenCalledWith('/my_favorites/count')

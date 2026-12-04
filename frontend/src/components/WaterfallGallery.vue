@@ -18,8 +18,6 @@
 
     <!-- 瀑布流布局 -->
     <div v-else ref="containerRef" class="waterfall-container">
-      <!-- image 模式：保持现有渲染逻辑 -->
-      <template v-if="itemType === 'image'">
         <div
           v-for="(column, colIndex) in reorderedColumns"
           :key="`col-${colIndex}`"
@@ -32,7 +30,6 @@
             class="waterfall-item"
             :class="{
               'selected': isSelected(image),
-              'image-loaded': loadedImages.has(image.id) || !image.preview_url?.startsWith('http'),
               'touch-focused': touchFocusedId === image.id || mouseFocusedId === image.id
             }"
             @click="handleImageClick(image)"
@@ -130,25 +127,6 @@
             <div v-if="isSelected(image)" class="selection-overlay"></div>
           </div>
         </div>
-      </template>
-
-      <!-- folder 模式：使用 slot -->
-      <template v-else>
-        <div
-          v-for="(column, colIndex) in reorderedColumns"
-          :key="`col-${colIndex}`"
-          class="waterfall-column"
-        >
-          <div
-            v-for="item in column"
-            :key="item.id"
-            class="folder-slot-wrapper"
-            :data-folder-id="item.id"
-          >
-            <slot :folder="item" :safe-mode="safeMode" />
-          </div>
-        </div>
-      </template>
     </div>
 
     <!-- 空状态 -->
@@ -178,7 +156,6 @@ import { Loading, Picture, Check, RefreshRight } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import api from '@/api'
 import HeartOverlay from '@/components/HeartOverlay.vue'
-import { useFavoritesConfig } from '@/composables/useFavoritesConfig'
 import { useDownloadState } from '@/composables/useDownloadState'
 import { COLUMN_GAP, getColumnCount as calcColumnCount } from '@/composables/columnLayout'
 
@@ -223,14 +200,7 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
-  itemType: {
-    type: String,
-    default: 'image',
-    validator: (v) => ['image', 'folder'].includes(v),
-  },
   // v2 我的最爱 / 随机浏览：是否在每个图片上显示 HeartOverlay
-  // - showHeart=true → 渲染 HeartOverlay，且 loadNewPage() 在 enableMyFavorites=true 时加 include_favorite_status
-  // - showHeart=false → 不渲染 HeartOverlay，loadNewPage() 也不加参数
   showHeart: {
     type: Boolean,
     default: false
@@ -244,13 +214,8 @@ const emit = defineEmits([
   'load-error',
   'multi-select-start',
   // v2 我的最爱：HeartOverlay @changed → 重新向上抛出（父级 Gallery.vue 可同步本地状态）
-  'favorite-toggled',
-  // 列数变化通知（收藏夹一级页按列数对齐分页条数用）
-  'columns-change'
+  'favorite-toggled'
 ])
-
-// v2 我的最爱 / 随机浏览总开关：singleton ref，跨组件共享
-const { enableMyFavorites } = useFavoritesConfig()
 
 // 下载态（下载中 / 已下载）：与 Gallery 详情页共用同一单例，本组件只读不轮询，
 // 轮询由 Gallery.vue 的 mount/unmount 生命周期驱动（避免多个定时器）
@@ -275,7 +240,6 @@ const failedImages = ref(new Set())
 const loadingImages = ref(new Set())
 const loadedImages = ref(new Set())
 const retryingImages = ref(new Set())
-const displayedImages = ref([])
 
 // 自动 fallback 链：与 FolderTile.handlePreviewError 一致
 // fallbackInFlight：同一 image_id 防重入（多个 trigger 同时触发只跑一次链）
@@ -292,7 +256,6 @@ const loadingQueue = ref([])            // FIFO 等待队列（图片 ID 数组�
 // 长按选择相关
 const touchFocusedId = ref(null)
 const longPressTimer = ref(null)
-const isLongPress = ref(false)
 const longPressSelectedId = ref(null) // 长按刚选中的图片 ID，滑动时跳过
 const touchMoved = ref(false) // 标记当前触摸是否已移动
 const LONG_PRESS_DURATION = 500
@@ -371,7 +334,7 @@ watch(() => props.loading, (isLoading) => {
 //            列宽过窄会让预览格小到看不清；且该页每页只有 8/12/20 个磁贴，过密会把磁贴摊薄。
 const getColumnCount = (width) => {
   containerWidth.value = width
-  return calcColumnCount(width, props.itemType)
+  return calcColumnCount(width)
 }
 
 const estimateImageHeight = (image, cols = columnCount.value) => {
@@ -380,9 +343,8 @@ const estimateImageHeight = (image, cols = columnCount.value) => {
     // 绝对高度差一个常数倍（200 vs 实际列宽）不影响最短列比较，packing 顺序仍正确
     return (200 / image.width) * image.height
   }
-  // folder 模式：FolderTile 实际用固定 aspect-ratio 4/3 + object-fit cover 渲染预览图，
-  // 图片区高度 = 列宽 × 0.75，与 preview 图本身宽高比无关。
-  // 之前用 preview 宽高比估算产生虚假高度差异 → 短列优先 packing 决策失真 → 各列底部参差。
+  // 无宽高信息时的兜底高度：按列宽 4:3 + 文字区估算，
+  // 避免产生虚假高度差异导致短列优先 packing 决策失真、各列底部参差。
   const columnWidth = (containerWidth.value - COLUMN_GAP * (cols - 1)) / cols
   // 图片区（4:3）+ 文字区（padding 16 + 单行内容约 20，取 36 留余量）
   return columnWidth * 0.75 + 36
@@ -432,9 +394,7 @@ const reorderedColumns = computed(() => {
 })
 
 watch(() => props.images.length, () => {
-  const newImages = props.images
-  if (newImages.length === 0) {
-    displayedImages.value = []
+  if (props.images.length === 0) {
     visibleImages.value.clear()
     failedImages.value.clear()
     loadingImages.value.clear()
@@ -444,13 +404,6 @@ watch(() => props.images.length, () => {
     srcEnabled.value.clear()
     loadingQueue.value = []
     return
-  }
-  const existingIds = new Set(displayedImages.value.map(img => img.id))
-  const newItems = newImages.filter(img => !existingIds.has(img.id))
-  if (newItems.length > 0) {
-    displayedImages.value = [...displayedImages.value, ...newItems]
-    // 不在此处入队：由 IntersectionObserver 在图片进入视口时加入加载队列
-    // 这样只有视口内的图片才会被加载，真正实现懒加载
   }
   // 新图片加入后，重新观察并处理队列
   nextTick(() => {
@@ -523,11 +476,6 @@ const updateColumnCount = () => {
   }
 }
 
-// 列数变化通知：收藏夹一级页需要按列数对齐分页条数（否则每页最后一行填不满）
-watch(columnCount, (n) => {
-  emit('columns-change', n)
-})
-
 const isSelected = (image) => {
   return props.selectedImages.some(img => img.id === image.id)
 }
@@ -561,7 +509,6 @@ const handleLongPress = (image) => {
 const handleTouchStart = (image, event) => {
   if (!props.selectable) return
   
-  isLongPress.value = false
   touchMoved.value = false
   touchFocusedId.value = image.id
   touchTargetImageId.value = image.id
@@ -714,40 +661,6 @@ const loadMore = () => {
   if (loadingMore.value || props.loadError) return
   loadingMore.value = true
   emit('load-more')
-}
-
-/**
- * v2 我的最爱 / 随机浏览智能分页加载（双判断）
- *
- * 与 Gallery.vue.loadImages 并存的另一种调用形式。父组件可优先使用本方法获得
- * include_favorite_status 自动注入能力；旧 emit('load-more') + Gallery.vue.loadImages
- * 链路保留作为 fallback（向后兼容）。
- *
- * 双判断（关键约束）：
- *   include_favorite_status=true 仅在 BOTH showHeart=true AND enableMyFavorites.value=true 时才追加
- *   任何一方为 false → params 中**完全不出现** include_favorite_status 键
- *
- * 后端双重判断回顾（Task 7/8 验证）：
- *   前端不传 + config.enable_my_favorites=false → 后端强制不连表，is_favorited=None，无 JOIN 开销
- *   前端传了 + config.enable_my_favorites=false   → 后端同样不连表（防御性）
- *   前端传了 + config.enable_my_favorites=true   → 后端 LEFT JOIN 拿 is_favorited
- *
- * @param {number} [page=1]        请求的页码
- * @param {number} [pageSize=20]    每页大小
- * @param {object} [queryParams={}] 其它查询参数（tags/rating/...），会被合并到请求 body
- * @returns {Promise<{data: Array, has_more: boolean}>}
- */
-async function loadNewPage(page = 1, pageSize = 20, queryParams = {}) {
-  const params = {
-    page,
-    page_size: pageSize,
-    ...queryParams,
-  }
-  // 双判断：showHeart 为 UI 入口，enableMyFavorites 为后端契约开关
-  if (props.showHeart && enableMyFavorites.value) {
-    params.include_favorite_status = true
-  }
-  return await api.post('/gallery/load', params)
 }
 
 const handleLoadMoreClick = () => {
@@ -1035,10 +948,6 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 15px;
-}
-
-.folder-slot-wrapper {
-  width: 100%;
 }
 
 .waterfall-item {

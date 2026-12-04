@@ -173,4 +173,26 @@ describe('HeartOverlay.vue', () => {
     expect(onParentClick).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  it('竞态：请求 in-flight 期间切图 → 旧结果不翻转新图状态（A3 回归）', async () => {
+    const { myFavoritesApi } = await import('@/api/myFavorites')
+    let resolveAdd
+    myFavoritesApi.add.mockImplementationOnce(() => new Promise((res) => { resolveAdd = res }))
+    const wrapper = factory({ showHeart: true, initialFavorited: false })
+    await wrapper.find('.heart-overlay').trigger('click')
+
+    // add 尚未返回时切到图 99（已收藏）：watch 已把组件状态重置为 true
+    await wrapper.setProps({ imageId: 99, initialFavorited: true })
+    resolveAdd({ data: {} })
+    await flushPromises()
+
+    // 新图状态保持已收藏，不能被图 42 的 add 结果翻转成未收藏
+    expect(wrapper.find('.heart-overlay').classes()).toContain('active')
+    // changed 事件携带捕获的 targetId=42（父组件据此更新正确的图）
+    expect(wrapper.emitted('changed')[0][0]).toEqual({
+      imageId: 42,
+      favorited: true,
+      downloadStarted: false,
+    })
+  })
 })

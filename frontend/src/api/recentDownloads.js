@@ -43,5 +43,3 @@ export const recentDownloadsApi = {
     return api.post('/recent_downloads/clear', payload)
   },
 }
-
-export default recentDownloadsApi

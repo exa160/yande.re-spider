@@ -84,8 +84,8 @@ export const getColumnWidth = (width, cols) => {
  *
  * 只有整个列表真正取完时（最后一页不满）才会缺，属于必然结果。
  */
-export const FOLDER_PAGE_ROWS = 3
-export const FOLDER_PAGE_MIN = 8
+const FOLDER_PAGE_ROWS = 3
+const FOLDER_PAGE_MIN = 8
 
 /**
  * 收藏夹一级页分页切片尺寸

@@ -30,7 +30,6 @@
  *   // Gallery.vue folders 视图（需要缩略图）
  *   const { displayFolders } = useFavoriteFoldersList({
  *     realFolders: currentFolders,
- *     page: folderPage,
  *     fetchPreview: true,
  *   })
  *   :images="displayFolders"
@@ -38,7 +37,6 @@
  *   // FavoritePanel.vue 列表（不需要 API 调，保持原行为）
  *   const { displayFolders } = useFavoriteFoldersList({
  *     realFolders: foldersProp,
- *     page: ref(1),
  *   })
  */
 import { computed, ref, watch } from 'vue'
@@ -53,41 +51,37 @@ import { createRandomSeed, randomBrowseApi } from '@/api/randomBrowse'
 import { recentDownloadsApi } from '@/api/recentDownloads'
 
 // 与后端 src/services/favorites.py:_preview_count_for_local_count 契约对齐
+// 键必须与 useFavoritesConfig 的 VALID_TILE_SIZES（'adaptive' | '4' | '6' | '8'）一致，
+// 否则查表永远落到 ?? 8 兜底，tileSize 变化不会改变预览图数量。
 const PREVIEW_COUNT_FOR_TILE_SIZE = {
   adaptive: 8,
-  small: 4,
-  medium: 6,
-  large: 8,
+  '4': 4,
+  '6': 6,
+  '8': 8,
 }
 
 /**
- * @typedef {import('vue').Ref<number>} NumberRef
  * @typedef {import('vue').Ref<Array<any>>} FoldersRef
  *
  * @param {object} options
  * @param {FoldersRef|(() => Array<any>)} options.realFolders - 真实收藏夹列表（来自后端）
- * @param {NumberRef|(() => number)} options.page - 当前分页号（1 = 首页，>1 = 加载更多）
  * @param {boolean} [options.fetchPreview=false] - 是否为「我的最爱 / 随机浏览 / 最近下载」磁贴拉取预览图
  *        Gallery.vue folders 视图 = true（需要缩略图）；FavoritePanel = false（保持原行为）
  * @returns {{
  *   displayFolders: import('vue').ComputedRef<Array<any>>,
  *   myFavoritesPreview: import('vue').Ref<Array<any>>,
- *   reloadPreview: () => Promise<void>,
+ *   randomBrowsePreview: import('vue').Ref<Array<any>>,
+ *   recentDownloadsPreview: import('vue').Ref<Array<any>>,
  * }}
  */
 export function useFavoriteFoldersList(options) {
-  const { realFolders, page, fetchPreview = false } = options || {}
+  const { realFolders, fetchPreview = false } = options || {}
   if (!realFolders) throw new Error('useFavoriteFoldersList: realFolders is required')
-  if (!page) throw new Error('useFavoriteFoldersList: page is required')
 
   // 兼容 ref / getter 两种用法；统一成 getter（computed 表达式友好）
   const readRealFolders = typeof realFolders === 'function'
     ? realFolders
     : () => realFolders.value
-  const readPage = typeof page === 'function'
-    ? page
-    : () => page.value
-
   const {
     enableMyFavorites,
     enableRandomBrowse,
@@ -100,15 +94,12 @@ export function useFavoriteFoldersList(options) {
 
   // 我的最爱预览图（独立 ref，由 watch 触发异步加载）
   const myFavoritesPreview = ref([])
-  const myFavoritesPreviewLoading = ref(false)
   // 随机浏览预览图（独立 ref，与 myFavoritesPreview 独立加载/缓存）
   const randomBrowsePreview = ref([])
   // 与瀑布流 random_seed 共享；每次重新拉预览时换新，保留「刷新换一批」
   const randomBrowseSeed = ref(null)
-  const randomBrowsePreviewLoading = ref(false)
   // 最近下载预览图（独立 ref，与上面两个独立加载/缓存）
   const recentDownloadsPreview = ref([])
-  const recentDownloadsPreviewLoading = ref(false)
   // 记录上次拉取的配置签名，避免相同签名重复请求
   let lastLoadedFor = ''
 
@@ -130,7 +121,6 @@ export function useFavoriteFoldersList(options) {
     if (lastLoadedFor === sig) return
     lastLoadedFor = sig
 
-    myFavoritesPreviewLoading.value = true
     try {
       const res = await myFavoritesApi.getPreview(limit)
       // 响应兼容：res.data.images | res.data 直接是数组 | mock 兼容
@@ -149,8 +139,6 @@ export function useFavoriteFoldersList(options) {
         console.warn('Load my favorites preview failed:', e?.message || e)
       }
       myFavoritesPreview.value = []
-    } finally {
-      myFavoritesPreviewLoading.value = false
     }
   }
 
@@ -167,7 +155,6 @@ export function useFavoriteFoldersList(options) {
     // 两边后端使用同一套确定性排序，保证预览 = 瀑布流前 N 张。
     const seed = createRandomSeed()
     randomBrowseSeed.value = seed
-    randomBrowsePreviewLoading.value = true
     try {
       const res = await randomBrowseApi.getPreview(limit, seed)
       const images = res?.data?.images
@@ -181,8 +168,6 @@ export function useFavoriteFoldersList(options) {
         console.warn('Load random browse preview failed:', e?.message || e)
       }
       randomBrowsePreview.value = []
-    } finally {
-      randomBrowsePreviewLoading.value = false
     }
   }
 
@@ -194,7 +179,6 @@ export function useFavoriteFoldersList(options) {
       return
     }
     const limit = previewLimit.value
-    recentDownloadsPreviewLoading.value = true
     try {
       const res = await recentDownloadsApi.getPreview(limit)
       const images = res?.data?.images
@@ -208,18 +192,7 @@ export function useFavoriteFoldersList(options) {
         console.warn('Load recent downloads preview failed:', e?.message || e)
       }
       recentDownloadsPreview.value = []
-    } finally {
-      recentDownloadsPreviewLoading.value = false
     }
-  }
-
-  const reloadPreview = () => {
-    lastLoadedFor = ''  // 强制 reload
-    return Promise.all([
-      loadMyFavoritesPreview(),
-      loadRandomBrowsePreview(),
-      loadRecentDownloadsPreview(),
-    ])
   }
 
   // 监听开关 + tileSize 变化触发重新加载
@@ -296,19 +269,9 @@ export function useFavoriteFoldersList(options) {
     displayFolders,
     /** 我的最爱预览图数组（用于诊断 / 详情调试） */
     myFavoritesPreview,
-    /** 当前是否正在异步加载我的最爱预览图 */
-    myFavoritesPreviewLoading: computed(() => myFavoritesPreviewLoading.value),
     /** 随机浏览预览图数组 */
     randomBrowsePreview,
-    /** 随机浏览预览使用的 seed（点击磁贴进入瀑布流时复用） */
-    randomBrowseSeed,
-    /** 当前是否正在异步加载随机浏览预览图 */
-    randomBrowsePreviewLoading: computed(() => randomBrowsePreviewLoading.value),
     /** 最近下载预览图数组 */
     recentDownloadsPreview,
-    /** 当前是否正在异步加载最近下载预览图 */
-    recentDownloadsPreviewLoading: computed(() => recentDownloadsPreviewLoading.value),
-    /** 手动强制 reload 预览图（page refresh、keyword 切换时调用） */
-    reloadPreview,
   }
 }

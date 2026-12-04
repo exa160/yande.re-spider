@@ -58,20 +58,27 @@ watch(() => [props.imageId, props.initialFavorited], ([newId, newFav]) => {
 async function toggle() {
   if (loading.value) return
   loading.value = true
+  // 竞态防护：请求 in-flight 期间用户可能切图（watch 会把 isFavorited 重置为
+  // 新图状态），若完成后直接取反，会把新图的收藏态翻错。捕获目标 id 与期望
+  // 结果，完成后仅在图片未切换时写回组件状态；事件始终携带捕获的 targetId。
+  const targetId = props.imageId
+  const nextFavorited = !isFavorited.value
   try {
     let downloadStarted = false
     if (isFavorited.value) {
-      await myFavoritesApi.remove(props.imageId)
+      await myFavoritesApi.remove(targetId)
     } else {
       // 开启「收藏自动下载」时后端会顺带建下载任务，响应 data.download_started 告知前端，
       // 让该图立刻转「下载中」（否则只能等下一次状态轮询才发现）
-      const resp = await myFavoritesApi.add(props.imageId)
+      const resp = await myFavoritesApi.add(targetId)
       downloadStarted = resp?.data?.download_started === true
     }
-    isFavorited.value = !isFavorited.value
+    if (props.imageId === targetId) {
+      isFavorited.value = nextFavorited
+    }
     emit('changed', {
-      imageId: props.imageId,
-      favorited: isFavorited.value,
+      imageId: targetId,
+      favorited: nextFavorited,
       downloadStarted,
     })
   } catch (e) {

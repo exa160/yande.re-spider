@@ -38,7 +38,6 @@
       <el-button
         @click="handleLoadMoreClick"
         :disabled="isLoadingMore"
-        class="load-more-btn"
       >
         <span v-if="isLoadingMore" class="load-more-loading">
           <el-icon class="is-loading"><Loading /></el-icon>
@@ -164,6 +163,9 @@ const setupLoadMoreObserver = () => {
 const fillViewportIfNeeded = async () => {
   const el = wrapperRef.value
   if (!el || !props.hasMore || props.loading || props.isLoadingMore || props.loadError) return
+  // 隐藏（如 v-show=false）时 offsetHeight=0，若不守卫会被误判为「没撑满一屏」，
+  // 在用户看不见的情况下连锁触发 load-more。
+  if (el.offsetHeight === 0) return
   // 可视高度 = 视口高度（body 是滚动容器，window.innerHeight 即一屏高度）
   if (el.offsetHeight <= window.innerHeight) {
     emit('load-more')
@@ -233,7 +235,6 @@ onUnmounted(() => {
 .folder-grid {
   display: grid;
   grid-template-columns: repeat(1, minmax(0, 1fr));
-  gap: var(--fg-gap, 15px);
   align-items: start;
 }
 

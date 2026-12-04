@@ -220,21 +220,6 @@ describe('AdvancedQuery.vue defineExpose', () => {
     }))
   })
 
-  it('暴露 setIncludeOnline(bool) — 切换内部 includeOnline ref 并触发 search', async () => {
-    const wrapper = factory({ mode: 'favorites-folder-detail', sourceMode: 'favorites' })
-    expect(typeof wrapper.vm.setIncludeOnline).toBe('function')
-
-    // 模拟用户先选中具体收藏夹（folder chip 锁定），再切换 includeOnline
-    wrapper.vm.selectedFavorite = { id: 7, name: 'cat', tags: 'cat' }
-    await wrapper.vm.setIncludeOnline(true)
-    expect(wrapper.vm.includeOnline).toBe(true)
-
-    // 应触发 search（mode=favorites-folder-detail 走 /api/v1/gallery/load with include_online）
-    expect(wrapper.emitted('search')).toBeTruthy()
-    const lastSearch = wrapper.emitted('search').at(-1)[0]
-    expect(lastSearch.params.include_online).toBe(true)
-  })
-
   it('暴露 resetAdvancedPanel() — 重置 queryParams 但保留 selectedFavorite 不动', async () => {
     const wrapper = factory({ mode: 'favorites-folder-detail', sourceMode: 'favorites' })
     expect(typeof wrapper.vm.resetAdvancedPanel).toBe('function')

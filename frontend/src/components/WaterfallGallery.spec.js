@@ -141,14 +141,13 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       expect(wrapper.findAll('.retry-button').length).toBe(0)
     })
 
-    it('T2 @load 触发后单图进入 LOADED：当前图占位消失，waterfall-item 获得 image-loaded class', async () => {
+    it('T2 @load 触发后单图进入 LOADED：当前图占位消失', async () => {
       const wrapper = factory()
       await wrapper.vm.$nextTick()
       await triggerAllIntersecting()
       await elImageAt(wrapper, 0).vm.$emit('load')
       await wrapper.vm.$nextTick()
       expect(wrapper.findAll('.tile-skeleton').length).toBe(1)
-      expect(wrapper.findAll('.waterfall-item')[0].classes()).toContain('image-loaded')
     })
 
     it('T3 @error 触发后自动 fallback 链失败：单图进入 FAILED，retry 按钮 +1', async () => {
@@ -380,66 +379,6 @@ describe('WaterfallGallery - 预览图骨架层（idle / loading / failed）', (
   })
 })
 
-describe('WaterfallGallery itemType=folder', () => {
-  const mkFolder = (id) => ({
-    id,
-    name: `f${id}`,
-    local_count: 10,
-    preview_images: [],
-  })
-
-  it('itemType=folder 时渲染 slot 内容', () => {
-    const folders = [mkFolder(1), mkFolder(2)]
-    const wrapper = mount(WaterfallGallery, {
-      props: {
-        images: folders,
-        itemType: 'folder',
-        loading: false,
-        hasMore: false,
-        selectable: false,
-        selectedImages: [],
-        sourceMode: 'local',
-        saveDataMode: false,
-        isLoadingMore: false,
-        loadError: false,
-        safeMode: false,
-      },
-      slots: {
-        default: '<div class="test-folder-slot">{{ params.folder.name }}</div>',
-      },
-    })
-    expect(wrapper.findAll('.test-folder-slot')).toHaveLength(2)
-    expect(wrapper.text()).toContain('f1')
-    expect(wrapper.text()).toContain('f2')
-  })
-
-  it('itemType=folder 时每个 slot 外层带 data-folder-id（返回一级页定位用）', async () => {
-    const folders = [mkFolder(1), mkFolder(2)]
-    const wrapper = mount(WaterfallGallery, {
-      props: {
-        images: folders,
-        itemType: 'folder',
-        loading: false,
-        hasMore: false,
-        selectable: false,
-        selectedImages: [],
-        sourceMode: 'local',
-        saveDataMode: false,
-        isLoadingMore: false,
-        loadError: false,
-        safeMode: false,
-      },
-      slots: {
-        default: '<div class="test-folder-slot">{{ params.folder.name }}</div>',
-      },
-    })
-    await wrapper.vm.$nextTick()
-
-    expect(wrapper.find('[data-folder-id="1"]').exists()).toBe(true)
-    expect(wrapper.find('[data-folder-id="2"]').exists()).toBe(true)
-  })
-})
-
 // =============================================================================
 // v2 我的最爱 / 随机浏览：showHeart × enableMyFavorites 双判断 + HeartOverlay 渲染
 // =============================================================================
@@ -457,56 +396,6 @@ describe('WaterfallGallery v2 我的最爱 showHeart 集成', () => {
     rating: 'Safe',
     down_flag: false,
     is_favorited: isFavorited,
-  })
-
-  describe('P0 - include_favorite_status 参数注入（双判断）', () => {
-    it('T1 showHeart=true 且 enableMyFavorites=true → loadNewPage 含 include_favorite_status=true', async () => {
-      // given: showHeart=true 且后端开关打开
-      setEnableMyFavorites(true)
-      api.post.mockResolvedValue({ data: { data: [], has_more: false } })
-      const wrapper = factory({ showHeart: true })
-
-      // when: 调用智能分页加载
-      await wrapper.vm.loadNewPage(1, 20, { tags: 'cat' })
-
-      // then: include_favorite_status=true 被注入，且其它参数保留
-      expect(api.post).toHaveBeenCalledWith(
-        '/gallery/load',
-        expect.objectContaining({ include_favorite_status: true })
-      )
-      const body = api.post.mock.calls[0][1]
-      expect(body.page).toBe(1)
-      expect(body.page_size).toBe(20)
-      expect(body.tags).toBe('cat')
-    })
-
-    it('T2 showHeart=false → loadNewPage 不含 include_favorite_status（即使 enableMyFavorites=true）', async () => {
-      // given: UI 入口关闭
-      setEnableMyFavorites(true)
-      api.post.mockResolvedValue({ data: { data: [], has_more: false } })
-      const wrapper = factory({ showHeart: false })
-
-      // when: 调用智能分页加载
-      await wrapper.vm.loadNewPage(1, 20, {})
-
-      // then: 即使后端开关打开，UI 入口关闭时也不传
-      const body = api.post.mock.calls[0][1]
-      expect('include_favorite_status' in body).toBe(false)
-    })
-
-    it('T3 enableMyFavorites=false → loadNewPage 不含 include_favorite_status（即使 showHeart=true）', async () => {
-      // given: UI 入口打开，但后端总开关关闭
-      setEnableMyFavorites(false)
-      api.post.mockResolvedValue({ data: { data: [], has_more: false } })
-      const wrapper = factory({ showHeart: true })
-
-      // when: 调用智能分页加载
-      await wrapper.vm.loadNewPage(1, 20, {})
-
-      // then: 防御性 — 后端开关关闭时绝不传，避免无意义的 JOIN 开销
-      const body = api.post.mock.calls[0][1]
-      expect('include_favorite_status' in body).toBe(false)
-    })
   })
 
   describe('P0 - HeartOverlay 渲染', () => {

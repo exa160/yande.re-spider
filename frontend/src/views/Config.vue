@@ -49,436 +49,78 @@
 
     <!-- 右侧内容 -->
     <div class="config-content">
+      <!-- 六个分区模板已拆分到 ./config/ 子组件；状态与逻辑仍全部保留在本文件，
+           子组件通过 props / emits 通信（v-model 直接写父组件传入的共享响应式对象） -->
+
       <!-- API配置 -->
       <div v-show="activeMenu === 'api'" class="config-section">
-        <el-form :model="apiConfig" label-width="100px" class="config-form">
-          <el-form-item label="重试次数">
-            <el-input-number v-model="apiConfig.retry_times" :min="0" :max="500" />
-          </el-form-item>
-          <el-form-item label="超时时间">
-            <el-input-number v-model="apiConfig.timeout" :min="1" :max="300" /> 秒
-          </el-form-item>
-          <el-form-item label="代理模式">
-            <el-segmented
-              v-model="apiConfig.proxy_enable"
-              :options="proxyModeOptions"
-              :direction="segmentedDirection"
-              class="proxy-mode-segmented"
-            />
-          </el-form-item>
-          <el-form-item v-if="apiConfig.proxy_enable === true" label="代理地址">
-            <el-input v-model="apiConfig.proxy" placeholder="http://host:port 或 socks5://host:port" size="small" />
-          </el-form-item>
-          <el-form-item v-else-if="apiConfig.proxy_enable === null" label="提示">
-            <el-alert type="info" :closable="false" show-icon>
-              使用系统环境变量中的代理配置
-            </el-alert>
-          </el-form-item>
-          <el-form-item label="请求头">
-            <el-button @click="showHeadersDialog = true" size="small">
-              编辑
-            </el-button>
-          </el-form-item>
-          <el-form-item>
-            <el-button type="primary" @click="saveApiConfig" :loading="saving" size="small">
-              保存
-            </el-button>
-          </el-form-item>
-        </el-form>
+        <ApiConfigSection
+          :config="apiConfig"
+          :saving="saving"
+          :segmented-direction="segmentedDirection"
+          @save="saveApiConfig"
+          @edit-headers="showHeadersDialog = true"
+        />
       </div>
 
       <!-- 下载器配置 -->
       <div v-show="activeMenu === 'downloader'" class="config-section">
-        <el-form :model="downloaderConfig" label-width="100px" class="config-form">
-          <el-form-item label="并发下载数">
-            <el-input-number v-model="downloaderConfig.max_concurrent_tasks" :min="1" :max="10" />
-          </el-form-item>
-          <el-form-item label="分块大小">
-            <el-input-number v-model="downloaderConfig.chunk_size" :min="1" :max="102400" /> KB
-          </el-form-item>
-          <el-form-item label="分段大小">
-            <el-input-number v-model="downloaderConfig.split_size" :min="1" :max="1000000" /> MB
-          </el-form-item>
-          <el-form-item label="重试次数">
-            <el-input-number v-model="downloaderConfig.retry_times" :min="0" :max="500" />
-          </el-form-item>
-          <el-form-item label="校验 MD5">
-            <el-switch v-model="downloaderConfig.verify_md5" />
-            <span class="param-tip" style="margin-left: 8px;">关闭后跳过文件 MD5 校验（用于 yande 源文件被改动、MD5 永久对不上的图片）</span>
-          </el-form-item>
-          <el-form-item>
-            <el-button type="primary" @click="saveDownloaderConfig" :loading="saving" size="small">
-              保存
-            </el-button>
-          </el-form-item>
-        </el-form>
+        <DownloaderConfigSection
+          :config="downloaderConfig"
+          :saving="saving"
+          @save="saveDownloaderConfig"
+        />
       </div>
 
       <!-- 数据库配置 -->
       <div v-show="activeMenu === 'database'" class="config-section">
-        <el-form :model="databaseConfig" label-width="100px" class="config-form">
-          <el-form-item label="启用数据库">
-            <el-switch v-model="databaseConfig.enable" />
-          </el-form-item>
-          <template v-if="databaseConfig.enable">
-            <el-form-item label="主机">
-              <el-input v-model="databaseConfig.host" size="small" />
-            </el-form-item>
-            <el-form-item label="端口">
-              <el-input-number v-model="databaseConfig.port" :min="1" :max="65535" size="small" />
-            </el-form-item>
-            <el-form-item label="用户名">
-              <el-input v-model="databaseConfig.user" size="small" />
-            </el-form-item>
-            <el-form-item label="密码">
-              <el-input v-model="databaseConfig.password" type="password" show-password size="small" />
-            </el-form-item>
-            <el-form-item label="数据库名">
-              <el-input v-model="databaseConfig.schema_name" size="small" />
-            </el-form-item>
-          </template>
-          <el-form-item v-else>
-            <el-alert type="info" :closable="false" show-icon>
-              禁用后将使用 SQLite 本地数据库
-            </el-alert>
-          </el-form-item>
-          <el-form-item>
-            <el-button type="primary" @click="saveDatabaseConfig" :loading="saving" size="small">
-              保存
-            </el-button>
-            <el-button @click="testConnection" :loading="testing" size="small">
-              测试连接
-            </el-button>
-            <el-button @click="resetConfig" size="small">
-              重置
-            </el-button>
-          </el-form-item>
-        </el-form>
+        <DatabaseConfigSection
+          :config="databaseConfig"
+          :saving="saving"
+          :testing="testing"
+          @save="saveDatabaseConfig"
+          @test-connection="testConnection"
+          @reset="resetConfig"
+        />
       </div>
 
       <!-- 关于 -->
       <div v-show="activeMenu === 'about'" class="config-section about-section">
-        <div class="about-content">
-          <div class="about-title">Yande.re Local Picture Manager</div>
-          <div class="about-version">Version {{ appVersion }}</div>
-          <div class="about-desc">Yande.re 本地图片管理工具</div>
-          <div class="about-links">
-            <a href="https://github.com/exa160/yande.re-spider" target="_blank" class="github-link">
-              <svg height="20" width="20" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.807 5.625-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
-              </svg>
-              GitHub
-            </a>
-          </div>
-          <div class="about-protection" v-if="tamperDetected">
-            <el-alert type="warning" :closable="false" show-icon>
-              检测到异常操作，如需帮助请提issue
-            </el-alert>
-          </div>
-        </div>
+        <AboutSection :version="appVersion" :tamper-detected="tamperDetected" />
       </div>
 
       <!-- 高级功能 -->
       <div v-show="activeMenu === 'advanced'" class="config-section">
-        <!-- 缓存更新 section -->
-        <div class="advanced-section">
-          <div class="advanced-title">缓存更新</div>
-          <div class="advanced-desc">从 yande.re API 刷新标签和艺术家信息到本地数据库（首次全量，之后增量）</div>
-
-          <div class="cache-stats">
-            <div class="stat-item">
-              <span class="stat-label">标签缓存</span>
-              <span class="stat-value">{{ tagStats.total || 0 }}</span>
-              <span class="stat-tip">最大ID: {{ tagStats.max_id || 0 }}</span>
-            </div>
-            <div class="stat-item">
-              <span class="stat-label">艺术家缓存</span>
-              <span class="stat-value">{{ artistStats.total || 0 }}</span>
-            </div>
-          </div>
-
-          <div class="refresh-controls">
-            <div class="refresh-item refresh-item--stacked refresh-item--tag-refresh">
-              <div class="refresh-main">
-                <div class="refresh-info">
-                  <div class="refresh-name">更新标签</div>
-                  <div class="refresh-params">
-                    <span class="param-tip">从 ID {{ tagStats.max_id || 0 }} 开始增量更新</span>
-                    <span class="param-tip" style="color: #E6A23C; margin-left: 8px;">长按全量刷新</span>
-                  </div>
-                </div>
-                <el-button
-                  type="primary"
-                  @click="handleRefreshTags"
-                  @mousedown.native="startLongPress"
-                  @mouseup.native="endLongPress"
-                  @mouseleave.native="endLongPress"
-                  @touchstart.native="startLongPress"
-                  @touchend.native="endLongPress"
-                  :loading="refreshingTags"
-                  size="small"
-                >
-                  刷新
-                </el-button>
-              </div>
-
-              <!-- 定时更新并入「更新标签」框：开关与频率/时间/星期/Cron 使用同一套选项行 -->
-              <div class="tag-cache-schedule">
-                <div class="tag-cache-field tag-cache-toggle">
-                  <span class="tag-cache-label">定时更新</span>
-                  <span class="tag-cache-summary">{{ tagCacheSummary }}</span>
-                  <span v-if="savingTagCache" class="tag-cache-saving">保存中…</span>
-                  <el-radio-group
-                    v-model="tagCacheForm.enableDailyRefresh"
-                    size="small"
-                    class="tag-cache-enable"
-                    @change="onTagCacheToggle"
-                  >
-                    <el-radio-button :label="false">关闭</el-radio-button>
-                    <el-radio-button :label="true">开启</el-radio-button>
-                  </el-radio-group>
-                </div>
-
-                <div v-if="tagCacheForm.enableDailyRefresh" class="tag-cache-fields">
-                  <div class="tag-cache-field">
-                    <span class="tag-cache-label">频率</span>
-                    <el-radio-group
-                      v-model="tagCacheForm.freq"
-                      size="small"
-                      @change="onTagCacheFreqChange"
-                    >
-                      <el-radio-button value="daily">每天</el-radio-button>
-                      <el-radio-button value="weekly">每周</el-radio-button>
-                      <el-radio-button value="custom">自定义</el-radio-button>
-                    </el-radio-group>
-                  </div>
-
-                  <div v-if="tagCacheForm.freq !== TAG_CACHE_FREQ_CUSTOM" class="tag-cache-field">
-                    <span class="tag-cache-label">时间</span>
-                    <el-time-picker
-                      v-model="tagCacheForm.time"
-                      format="HH:mm"
-                      value-format="HH:mm"
-                      placeholder="选择时间"
-                      size="small"
-                      class="tag-cache-time-picker"
-                      @change="onTagCacheTimeChange"
-                    />
-                  </div>
-
-                  <div v-if="tagCacheForm.freq === TAG_CACHE_FREQ_WEEKLY" class="tag-cache-field">
-                    <span class="tag-cache-label">星期</span>
-                    <el-checkbox-group
-                      v-model="tagCacheForm.weekdays"
-                      size="small"
-                      @change="onTagCacheWeekdayChange"
-                    >
-                      <el-checkbox
-                        v-for="d in WEEKDAY_OPTIONS"
-                        :key="d.value"
-                        :value="d.value"
-                      >{{ d.label }}</el-checkbox>
-                    </el-checkbox-group>
-                  </div>
-
-                  <div v-if="tagCacheForm.freq === TAG_CACHE_FREQ_CUSTOM" class="tag-cache-field">
-                    <span class="tag-cache-label">Cron</span>
-                    <el-input
-                      v-model="tagCacheForm.refreshCron"
-                      size="small"
-                      class="tag-cache-cron-input"
-                      placeholder="分 时 日 月 周"
-                      @blur="onTagCacheCronCommit"
-                      @keydown.enter="onTagCacheCronCommit"
-                    />
-                    <a
-                      class="tag-cache-cron-link"
-                      href="https://crontab.guru/"
-                      target="_blank"
-                      rel="noopener"
-                    >cron 语法参考</a>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="refresh-item">
-              <div class="refresh-info">
-                <div class="refresh-name">更新艺术家</div>
-                <div class="refresh-params">
-                  <el-input-number v-model="refreshArtistsParams.max_pages" :min="1" :max="100" size="small" /> 页
-                  <span class="param-tip">(每页100条)</span>
-                </div>
-              </div>
-              <el-button
-                type="primary"
-                @click="handleRefreshArtists"
-                :loading="refreshingArtists"
-                size="small"
-              >
-                刷新
-              </el-button>
-            </div>
-
-            <div class="refresh-item">
-              <div class="refresh-info">
-                <div class="refresh-name">预览图清理</div>
-                <div class="refresh-params">
-                  <span class="param-tip">删除 downloads/previews/ 下的缩略图缓存</span>
-                </div>
-              </div>
-              <div class="cleanup-buttons">
-                <el-button
-                  type="primary"
-                  size="small"
-                  @click="openCleanupDialog('clean_local_previews')"
-                >
-                  本地清理
-                </el-button>
-                <el-button
-                  type="warning"
-                  size="small"
-                  @click="openCleanupDialog('clean_all_previews')"
-                >
-                  全量清理
-                </el-button>
-              </div>
-            </div>
-
-
-          </div>
-        </div>
-
-        <!-- Task 19：收藏夹独立分页（已从高级里抽出，置于高级之上） -->
+        <AdvancedFeaturesSection
+          :tag-stats="tagStats"
+          :artist-stats="artistStats"
+          :refreshing-tags="refreshingTags"
+          :refreshing-artists="refreshingArtists"
+          :refresh-artists-params="refreshArtistsParams"
+          :tag-cache-form="tagCacheForm"
+          :saving-tag-cache="savingTagCache"
+          :tag-cache-summary="tagCacheSummary"
+          @refresh-tags="handleRefreshTags"
+          @long-press-start="startLongPress"
+          @long-press-end="endLongPress"
+          @refresh-artists="handleRefreshArtists"
+          @open-cleanup="openCleanupDialog"
+          @tag-cache-toggle="onTagCacheToggle"
+          @tag-cache-freq-change="onTagCacheFreqChange"
+          @tag-cache-time-change="onTagCacheTimeChange"
+          @tag-cache-weekday-change="onTagCacheWeekdayChange"
+          @tag-cache-cron-commit="onTagCacheCronCommit"
+        />
       </div>
 
       <!-- Task 19：收藏夹独立分页（放在高级之上，避免与高级功能混合导致配置散乱） -->
       <div v-show="activeMenu === 'favorites'" class="config-section favorites-section">
-        <div class="favorites-inner-section">
-          <div class="advanced-title">收藏夹</div>
-          <div class="advanced-desc">配置收藏夹按钮显示、我的最爱 / 随机浏览 / 最近下载总开关，以及每文件夹预览图数量</div>
-
-          <div class="refresh-controls">
-            <!-- 主页显示收藏夹（入口显隐，收藏夹模块总开关） -->
-            <div class="refresh-item">
-              <div class="refresh-info">
-                <div class="refresh-name">主页显示收藏夹</div>
-                <div class="refresh-params">
-                  <el-radio-group v-model="favoritesForm.buttonMode" size="small">
-                    <el-radio-button label="hidden">关闭</el-radio-button>
-                    <el-radio-button label="shown">开启</el-radio-button>
-                    <el-radio-button label="default">默认显示</el-radio-button>
-                  </el-radio-group>
-                </div>
-              </div>
-            </div>
-
-            <!-- 我的最爱总开关：关闭时后端 include_favorite_status 联动不连表，避免 DB 开销 -->
-            <div class="refresh-item">
-              <div class="refresh-info">
-                <div class="refresh-name">我的最爱</div>
-                <div class="refresh-params">
-                  <el-radio-group v-model="favoritesForm.enableMyFavorites" size="small">
-                    <el-radio-button :label="false">关闭</el-radio-button>
-                    <el-radio-button :label="true">开启</el-radio-button>
-                  </el-radio-group>
-                </div>
-              </div>
-            </div>
-
-            <div class="refresh-item">
-              <div class="refresh-info">
-                <div class="refresh-name">在线图片收藏自动下载</div>
-                <div class="refresh-params">
-                  <el-radio-group
-                    v-model="favoritesForm.enableFavoriteAutodownload"
-                    size="small"
-                    :disabled="!favoritesForm.enableMyFavorites"
-                  >
-                    <el-radio-button :label="false">关闭</el-radio-button>
-                    <el-radio-button :label="true">开启</el-radio-button>
-                  </el-radio-group>
-                </div>
-              </div>
-            </div>
-
-            <div class="refresh-item">
-              <div class="refresh-info">
-                <div class="refresh-name">随机浏览</div>
-                <div class="refresh-params">
-                  <el-radio-group v-model="favoritesForm.enableRandomBrowse" size="small">
-                    <el-radio-button :label="false">关闭</el-radio-button>
-                    <el-radio-button :label="true">开启</el-radio-button>
-                  </el-radio-group>
-                </div>
-              </div>
-            </div>
-
-            <!-- 最近下载总开关：独立功能（数据源是 download_task 的已完成记录），
-                 与「我的最爱」无父子依赖，因此不启用随父开关禁用 -->
-            <div class="refresh-item">
-              <div class="refresh-info">
-                <div class="refresh-name">最近下载</div>
-                <div class="refresh-params">
-                  <el-radio-group v-model="favoritesForm.enableRecentDownloads" size="small">
-                    <el-radio-button :label="false">关闭</el-radio-button>
-                    <el-radio-button :label="true">开启</el-radio-button>
-                  </el-radio-group>
-                </div>
-              </div>
-            </div>
-
-            <div class="refresh-item">
-              <div class="refresh-info">
-                <div class="refresh-name">收藏夹大小</div>
-                <div class="refresh-params">
-                  <el-radio-group v-model="favoritesForm.tileSize" size="small">
-                    <el-radio-button label="adaptive">自适应</el-radio-button>
-                    <el-radio-button label="4">4张</el-radio-button>
-                    <el-radio-button label="6">6张</el-radio-button>
-                    <el-radio-button label="8">8张</el-radio-button>
-                  </el-radio-group>
-                </div>
-              </div>
-            </div>
-
-            <div class="refresh-item">
-              <div class="refresh-info">
-                <div class="refresh-name">收藏夹预览图顺序</div>
-                <div class="refresh-params">
-                  <el-radio-group v-model="favoritesForm.previewOrder" size="small">
-                    <el-radio-button label="random">随机</el-radio-button>
-                    <el-radio-button label="desc">最新优先</el-radio-button>
-                    <el-radio-button label="asc">最早优先</el-radio-button>
-                  </el-radio-group>
-                </div>
-              </div>
-            </div>
-
-            <div class="refresh-item">
-              <div class="refresh-info">
-                <div class="refresh-name">收藏夹预览包含未下载图片</div>
-                <div class="refresh-params">
-                  <el-radio-group v-model="favoritesForm.includeOnline" size="small">
-                    <el-radio-button :label="false">关闭</el-radio-button>
-                    <el-radio-button :label="true">开启</el-radio-button>
-                  </el-radio-group>
-                </div>
-              </div>
-            </div>
-
-            <div class="favorites-save-row">
-              <el-button
-                type="primary"
-                size="small"
-                :loading="savingFavorites"
-                @click="saveFavorites"
-              >
-                保存收藏夹配置
-              </el-button>
-            </div>
-          </div>
-        </div>
+        <FavoritesConfigSection
+          :form="favoritesForm"
+          :saving-favorites="savingFavorites"
+          @change="onFavoritesChange"
+          @save="saveFavorites"
+        />
       </div>
     </div>
 
@@ -492,22 +134,27 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '@/api'
 import { tagCacheApi } from '@/api/tagCache'
 import PreviewCleanupDialog from '@/components/PreviewCleanupDialog.vue'
 import HeadersEditorDialog from '@/components/HeadersEditorDialog.vue'
-import { useFavoritesConfig, saveFavoritesConfig } from '@/composables/useFavoritesConfig'
+import { useFavoritesConfig, submitFavoritesConfig, whenFavoritesConfigReady } from '@/composables/useFavoritesConfig'
+// 分区子组件（模板与专属样式已拆出；状态与逻辑保留在本文件）
+import ApiConfigSection from './config/ApiConfigSection.vue'
+import DownloaderConfigSection from './config/DownloaderConfigSection.vue'
+import DatabaseConfigSection from './config/DatabaseConfigSection.vue'
+import AboutSection from './config/AboutSection.vue'
+import AdvancedFeaturesSection from './config/AdvancedFeaturesSection.vue'
+import FavoritesConfigSection from './config/FavoritesConfigSection.vue'
+// 标签缓存频率常量与星期选项：本文件的 cron 解析/生成逻辑与 AdvancedFeaturesSection 模板共用
+import { TAG_CACHE_FREQ_DAILY, TAG_CACHE_FREQ_WEEKLY, TAG_CACHE_FREQ_CUSTOM, WEEKDAY_OPTIONS } from './config/tagCacheOptions'
+// 跨分区共享的行布局/表单样式（scoped 无法穿透兄弟子组件，集中为全局表）
+import './config/config-shared.css'
 
 // 编译时注入的版本号 - 单一来源 (vite.config.js define 替换)
 const appVersion = __APP_VERSION__
-
-const proxyModeOptions = [
-  { label: '关闭', value: false },
-  { label: '自定义', value: true },
-  { label: '系统代理', value: null },
-]
 
 const apiConfig = ref({
   retry_times: 3,
@@ -548,6 +195,9 @@ const {
   enableRandomBrowse,
   enableFavoriteAutodownload,
   enableRecentDownloads,
+  // 后端 PUT 是整对象替换：这个字段虽无 UI 开关，但必须原样带回，
+  // 否则每次保存都会把它重置为默认值（见 favoritesPayload 注释）
+  enableFavoriteFolder,
 } = useFavoritesConfig()
 // 本地表单：用 composable 初值初始化，watch 同步回 composable
 // （不直接 v-model 到 composable，避免 Gallery 端外部修改造成循环）
@@ -587,27 +237,151 @@ watch(favoritesForm, (val) => {
     enableRecentDownloads.value = val.enableRecentDownloads
   }
 })
-// 保存收藏夹配置（5 个新开关 + 5 个迁移偏好 → PUT /config/favorites）
+// 反向同步（A6 修复）：singleton 的后端配置是异步拉取的，favoritesForm 只在
+// setup 时用当时的（可能陈旧的）LS 值初始化过一次。后端响应到达或 Gallery 端
+// 外部修改后，若不回填表单，用户保存时会把其余未动过的陈旧字段一起 PUT 回后端。
+// 两侧 watch 都有 !== 守卫，值相等后互不触发，不会成环。
+//
+// ⚠️ 脏字段保护：服务端 GET 迟到时（用户已经拨过开关），无条件回填会把用户
+// 刚做的改动悄悄改回去 —— 界面上又变回旧值，且下一次保存会把这个改动撤销。
+// 因此：**用户动过的字段不接受反向回填**，直到它被成功保存（脏标记清除）。
+const FAVORITES_FIELDS = [
+  'enableMyFavorites',
+  'enableRandomBrowse',
+  'enableRecentDownloads',
+  'enableFavoriteAutodownload',
+  'buttonMode',
+  'tileSize',
+  'previewOrder',
+  'includeOnline',
+]
+
+// 用户本次会话改动过的字段（非响应式即可：只在脚本逻辑里用）
+const favoritesDirtyFields = new Set()
+// 是否有未落盘的改动（决定切 tab / 关弹窗时要不要兜底提交）
+const favoritesDirty = ref(false)
+
+// 反向同步时按字段回填；被用户改过的字段跳过
+const syncFavoriteField = (field, value) => {
+  if (favoritesDirtyFields.has(field)) return
+  if (favoritesForm[field] !== value) favoritesForm[field] = value
+}
+
+watch(
+  [buttonMode, tileSize, previewOrder, includeOnline, enableMyFavorites, enableRandomBrowse, enableFavoriteAutodownload, enableRecentDownloads],
+  ([bm, ts, po, io, mf, rb, fa, rd]) => {
+    syncFavoriteField('buttonMode', bm)
+    syncFavoriteField('tileSize', ts)
+    syncFavoriteField('previewOrder', po)
+    syncFavoriteField('includeOnline', io)
+    syncFavoriteField('enableMyFavorites', mf)
+    syncFavoriteField('enableRandomBrowse', rb)
+    syncFavoriteField('enableFavoriteAutodownload', fa)
+    syncFavoriteField('enableRecentDownloads', rd)
+  },
+)
+// 保存收藏夹配置（8 个开关/偏好 → PUT /config/favorites）
+//
+// 交互契约（本次改动）：
+//   1. radio 切换只标 dirty，**不立即发请求** —— 连点时不会反复全量写 config.yaml；
+//   2. 点「保存收藏夹配置」→ 立即提交；
+//   3. 切走收藏夹分页 / 关闭配置弹窗（组件卸载）→ 兜底提交一次（有改动才提交）。
+//
+// 串行化在 useFavoritesConfig.submitFavoritesConfig（**模块级** singleton）：
+//   所有组件实例共用一条链，避免「关弹窗 → 重开」两个实例的 PUT 并发，
+//   后到的旧快照把新实例保存的新值盖回去。
 const savingFavorites = ref(false)
-async function saveFavorites() {
+let favoritesDisposed = false
+
+const takeFavoritesSnapshot = () => ({
+  enableMyFavorites: favoritesForm.enableMyFavorites,
+  enableRandomBrowse: favoritesForm.enableRandomBrowse,
+  enableRecentDownloads: favoritesForm.enableRecentDownloads,
+  enableFavoriteAutodownload: favoritesForm.enableFavoriteAutodownload,
+  buttonMode: favoritesForm.buttonMode,
+  tileSize: favoritesForm.tileSize,
+  previewOrder: favoritesForm.previewOrder,
+  includeOnline: favoritesForm.includeOnline,
+})
+
+const favoritesPayload = (s) => ({
+  enable_my_favorites: s.enableMyFavorites,
+  enable_random_browse: s.enableRandomBrowse,
+  enable_recent_downloads: s.enableRecentDownloads,
+  enable_favorite_autodownload: s.enableFavoriteAutodownload,
+  // 后端 PUT /config/favorites 是**整对象替换**（Pydantic 缺字段 → 取默认值），
+  // 不带这个字段会把服务端的 enable_favorite_folder 静默重置为默认 True。
+  enable_favorite_folder: enableFavoriteFolder.value,
+  button_mode: s.buttonMode,
+  tile_size: s.tileSize,
+  preview_order: s.previewOrder,
+  include_online: s.includeOnline,
+})
+
+// 「服务端已确认的那份状态」：保存失败时回滚到这里。
+// 初值只是 localStorage 兜底，**必须**等服务端配置到达后刷新（syncFavoritesBaseline），
+// 否则回滚到陈旧 LS 值，下一次保存会把服务端的真实值改回去。
+let favoritesSynced = takeFavoritesSnapshot()
+
+// 用服务端到达后的表单值刷新回滚基准（用户动过的字段不动：那份还没落盘）
+const syncFavoritesBaseline = () => {
+  const snap = takeFavoritesSnapshot()
+  for (const f of FAVORITES_FIELDS) {
+    if (!favoritesDirtyFields.has(f)) favoritesSynced[f] = snap[f]
+  }
+}
+
+// radio-group @change 统一入口：只标 dirty，**不发请求**
+const onFavoritesChange = (field) => {
+  favoritesDirtyFields.add(field)
+  favoritesDirty.value = true
+}
+
+// 提交一次收藏夹配置（走模块级串行链）
+const submitFavorites = async () => {
+  // 等服务端配置落定：payload 里「用户没动过的字段」必须是服务端的真实值，
+  // 而不是 localStorage 兜底 / 默认值 —— 后端是整对象替换，猜错就是静默改配置。
+  await whenFavoritesConfigReady()
+  const snapshot = takeFavoritesSnapshot()
+  const payload = favoritesPayload(snapshot)
   savingFavorites.value = true
   try {
-    await saveFavoritesConfig({
-      enable_my_favorites: favoritesForm.enableMyFavorites,
-      enable_random_browse: favoritesForm.enableRandomBrowse,
-      enable_recent_downloads: favoritesForm.enableRecentDownloads,
-      enable_favorite_autodownload: favoritesForm.enableFavoriteAutodownload,
-      button_mode: favoritesForm.buttonMode,
-      tile_size: favoritesForm.tileSize,
-      preview_order: favoritesForm.previewOrder,
-      include_online: favoritesForm.includeOnline,
-    })
+    await submitFavoritesConfig(payload)
+    // 成功：更新回滚基准 + 清除「落盘时没有再被改动」的字段
+    for (const f of FAVORITES_FIELDS) {
+      if (favoritesForm[f] === snapshot[f]) favoritesSynced[f] = snapshot[f]
+    }
+    for (const f of [...favoritesDirtyFields]) {
+      if (favoritesForm[f] === snapshot[f]) favoritesDirtyFields.delete(f)
+    }
+    favoritesDirty.value = favoritesDirtyFields.size > 0
     ElMessage.success('收藏夹配置已保存')
   } catch (error) {
+    // 失败：只回滚「本次请求发出后没有再被改动」的字段（用户的新操作不能被冲掉）
+    if (!favoritesDisposed) {
+      for (const f of FAVORITES_FIELDS) {
+        if (!favoritesDirtyFields.has(f)) continue
+        if (favoritesForm[f] !== snapshot[f]) continue // 用户又改了 → 不动
+        favoritesForm[f] = favoritesSynced[f]
+      }
+    }
+    // 弹窗已关闭时表单已销毁，回滚无意义，但必须让用户知道没存上
     ElMessage.error('保存收藏夹配置失败')
   } finally {
     savingFavorites.value = false
   }
+}
+
+// 「保存收藏夹配置」按钮：显式提交当前表单（无论有没有 dirty）
+const saveFavorites = async () => {
+  await submitFavorites()
+}
+
+// 兜底提交：切走收藏夹分页 / 关闭配置弹窗时把未落盘的改动提交掉
+// fire-and-forget：这两个时机都无法 await
+const flushFavorites = () => {
+  if (!favoritesDirty.value) return
+  submitFavorites()
 }
 
 // 窄屏下代理模式 segmented 垂直堆叠（<540px）
@@ -640,7 +414,6 @@ const tagStats = ref({ total: 0, max_id: 0 })
 const artistStats = ref({ total: 0 })
 const refreshingTags = ref(false)
 const refreshingArtists = ref(false)
-const refreshTagsParams = ref({ after_id: 0 })
 const refreshArtistsParams = ref({ page: 1, limit: 100, max_pages: 10 })
 
 // 标签缓存定时更新配置（PUT /config/tag-cache，保存后端立即重挂 APScheduler job）
@@ -649,20 +422,6 @@ const refreshArtistsParams = ref({ page: 1, limit: 100, max_pages: 10 })
 // 唯一真值是 tagCacheForm.refreshCron（后端只认这个 cron 字符串），
 // freq / time / weekdays 是它的 UI 投影：改控件 → 重算 cron → 提交；
 // 从后端读回 → 解析 cron → 回填控件。两条路共用 parse/build 两个纯函数。
-const TAG_CACHE_FREQ_DAILY = 'daily'
-const TAG_CACHE_FREQ_WEEKLY = 'weekly'
-const TAG_CACHE_FREQ_CUSTOM = 'custom'
-
-// cron 周字段 0=周日 … 6=周六；UI 按「一…日」顺序展示，故显式给出顺序表
-const WEEKDAY_OPTIONS = [
-  { value: 1, label: '一' },
-  { value: 2, label: '二' },
-  { value: 3, label: '三' },
-  { value: 4, label: '四' },
-  { value: 5, label: '五' },
-  { value: 6, label: '六' },
-  { value: 0, label: '日' },
-]
 const WEEKDAY_LABEL = Object.fromEntries(WEEKDAY_OPTIONS.map((d) => [d.value, d.label]))
 
 const tagCacheForm = reactive({
@@ -923,12 +682,6 @@ const loadCacheStats = async () => {
 }
 
 const handleRefreshTags = async () => {
-  if (longPressTimer) {
-    clearTimeout(longPressTimer)
-    longPressTimer = null
-    return
-  }
-  
   refreshingTags.value = true
   try {
     const result = await tagCacheApi.refreshTags({ after_id: tagStats.value.max_id || 0 })
@@ -955,7 +708,7 @@ const handleRefreshArtists = async () => {
   } catch (error) {
     ElMessage.error('艺术家更新失败')
   } finally {
-    refreshingArtists.value = false
+    refreshingTags.value = false
   }
 }
 
@@ -977,6 +730,9 @@ const saveOriginalContent = () => {
 }
 
 // 检测开发者工具
+// console.log 探针状态：防止 setInterval 周期内重复包裹（旧实现只在 logCalled
+// 时还原，探针未被调用就永久挂着一层 wrapper，每个 tick 再套一层 → 无限嵌套泄漏）
+let devToolsLogProbe = null
 const detectDevTools = () => {
   const threshold = 160
   const widthThreshold = window.outerWidth - window.innerWidth > threshold
@@ -986,16 +742,20 @@ const detectDevTools = () => {
     return true
   }
   
-  // 检测 console.log 劫持
+  // 检测 console.log 劫持（已有探针在探测中则跳过，避免嵌套包裹）
+  if (devToolsLogProbe) {
+    return false
+  }
   const originalLog = console.log
-  let logCalled = false
+  devToolsLogProbe = originalLog
   console.log = function(...args) {
-    logCalled = true
     return originalLog.apply(console, args)
   }
   setTimeout(() => {
-    if (logCalled) {
+    // 无条件还原（旧实现仅在探针被调用时还原 → 未被调用时 wrapper 永久残留并逐层嵌套）
+    if (devToolsLogProbe) {
       console.log = originalLog
+      devToolsLogProbe = null
     }
   }, 1000)
   
@@ -1198,30 +958,30 @@ const testConnection = async () => {
   }
 }
 
+// 重置按钮位于「数据库配置」分区内，作用域应仅限本分区：
+// 旧实现把 api / downloader 分区也一起重置，用户在数据库页点「重置」会误伤无关配置。
 const resetConfig = async () => {
   try {
-    await api.post('/config/reset?section=api')
-    await api.post('/config/reset?section=downloader')
     await api.post('/config/reset?section=database')
-    ElMessage.success('配置已重置')
+    ElMessage.success('数据库配置已重置')
     await loadConfig()
   } catch (error) {
     ElMessage.error('重置失败')
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   loadConfig()
-  // 关于页面防修改保护
-  if (activeMenu.value === 'about') {
-    startProtection()
-    document.addEventListener('contextmenu', disableContextMenu)
-    document.addEventListener('keydown', handleKeyDown)
-  }
+  // 等服务端配置落定后再刷新「回滚基准」：
+  // 之前的初值只是 localStorage 兜底，用它回滚会把服务端的真实值改回去。
+  // nextTick：等反向同步 watch 把服务端值回填进表单。
+  await whenFavoritesConfigReady()
+  await nextTick()
+  syncFavoritesBaseline()
 })
 
 // 监听切换到高级功能时加载缓存统计
-watch(activeMenu, (newVal) => {
+watch(activeMenu, (newVal, oldVal) => {
   if (newVal === 'about') {
     startProtection()
     document.addEventListener('contextmenu', disableContextMenu)
@@ -1235,12 +995,20 @@ watch(activeMenu, (newVal) => {
     loadCacheStats()
     loadTagCacheConfig()
   }
+  // 切走收藏夹分页 → 兜底提交未落盘的改动（离开前把改动存下来）
+  if (oldVal === 'favorites' && newVal !== 'favorites') {
+    flushFavorites()
+  }
 }, { immediate: false })
 
 onUnmounted(() => {
   // 标签缓存走「选择即保存」，响应可能晚于卸载才回来：
   // 标记 disposed 后不再弹提示、不再回滚表单，避免对着已销毁的组件改状态
   tagCacheDisposed = true
+  // 关闭配置弹窗（destroy-on-close）→ 兜底提交收藏夹配置。
+  // 请求在组件销毁后仍会发出并落盘（模块级串行链不随组件销毁）。
+  favoritesDisposed = true
+  flushFavorites()
   stopProtection()
   document.removeEventListener('contextmenu', disableContextMenu)
   document.removeEventListener('keydown', handleKeyDown)
@@ -1253,6 +1021,9 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* 页面骨架：左侧菜单 + 右侧内容区。
+   分区模板与专属样式已拆到 ./config/ 子组件；跨分区共享的表单/行布局样式
+   在 ./config/config-shared.css（全局表，scoped 无法穿透兄弟子组件）。 */
 .config-page {
   display: flex;
   height: 100%;
@@ -1296,262 +1067,7 @@ onUnmounted(() => {
   max-width: 400px;
 }
 
-.config-form :deep(.el-form-item) {
-  margin-bottom: 12px;
-}
-
-.config-form :deep(.el-input-number) {
-  width: 120px;
-}
-
-/* 关于页面样式 */
-.about-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 40px 20px;
-  text-align: center;
-}
-
-.about-title {
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 10px;
-}
-
-.about-version {
-  font-size: 14px;
-  color: var(--text-secondary);
-  margin-bottom: 20px;
-}
-
-.about-desc {
-  font-size: 14px;
-  color: var(--text-secondary);
-  line-height: 1.6;
-  margin-bottom: 30px;
-  max-width: 400px;
-}
-
-.about-links {
-  display: flex;
-  gap: 20px;
-  margin-bottom: 30px;
-}
-
-.github-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #409EFF;
-  text-decoration: none;
-  font-size: 14px;
-  transition: opacity 0.3s;
-}
-
-.github-link:hover {
-  opacity: 0.8;
-}
-
-.about-protection {
-  margin-top: 20px;
-  width: 100%;
-  max-width: 300px;
-}
-
-/* 高级功能样式 */
-.advanced-section {
-  max-width: 500px;
-}
-
-.advanced-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 8px;
-}
-
-.advanced-desc {
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-bottom: 20px;
-}
-
-.cache-stats {
-  display: flex;
-  gap: 20px;
-  margin-bottom: 24px;
-  padding: 12px 16px;
-  background: var(--bg-primary);
-  border-radius: 8px;
-}
-
-.stat-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.stat-label {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.stat-value {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.stat-tip {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
-.refresh-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.refresh-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  background: var(--bg-primary);
-  border-radius: 8px;
-}
-
-.refresh-info {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.refresh-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.refresh-params {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.param-tip {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-/* 更新标签：主行（说明 + 刷新按钮）+ 定时更新选项区，纵向排列 */
-.refresh-item--stacked {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-}
-
-.refresh-main {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-}
-
-.tag-cache-schedule {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--border-color);
-}
-
-.tag-cache-toggle {
-  align-items: center;
-  flex-wrap: nowrap;
-}
-
-.tag-cache-enable {
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-.tag-cache-saving {
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.tag-cache-summary {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--text-muted);
-  line-height: 1.6;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tag-cache-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 2px;
-}
-
-.tag-cache-field {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.tag-cache-label {
-  font-size: 12px;
-  color: var(--text-muted);
-  width: 56px;
-  flex-shrink: 0;
-}
-
-.tag-cache-time-picker {
-  width: 130px;
-}
-
-.tag-cache-cron-input {
-  width: 170px;
-}
-
-.tag-cache-cron-link {
-  font-size: 12px;
-  /* 用 element-plus 变量取色，暗色模式下自动跟随主题 */
-  color: var(--el-color-primary);
-  text-decoration: none;
-}
-
-.tag-cache-cron-link:hover {
-  text-decoration: underline;
-}
-
-/* 收藏夹 section 保存按钮 */
-.favorites-save-row {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 8px;
-}
-
-/* 暗色模式适配 */
-:deep(.dark-mode) .menu-item.active {
-  background: #1a1a2e;
-  border-right: 3px solid #409EFF;
-}
-
-/* 移动端适配 */
+/* 移动端适配（页面布局部分；分区共享规则见 config-shared.css，分区专属见各子组件） */
 @media screen and (max-width: 768px) {
   .config-page {
     flex-direction: column;
@@ -1584,71 +1100,6 @@ onUnmounted(() => {
   .config-content {
     padding: 12px;
     overflow-y: auto;
-  }
-
-  .advanced-section {
-    max-width: 100%;
-  }
-
-  .cache-stats {
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .refresh-controls {
-    gap: 12px;
-  }
-
-  .refresh-item {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-  }
-
-  .refresh-item .el-button {
-    width: 100%;
-  }
-
-  .refresh-main {
-    flex-direction: column;
-    align-items: stretch;
-  }
-}
-</style>
-
-<style scoped>
-.cleanup-buttons {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.cleanup-buttons .el-button {
-  margin-left: 0;
-}
-
-@media screen and (max-width: 768px) {
-  .cleanup-buttons {
-    width: 100%;
-  }
-}
-
-/* 代理模式 segmented 撑开容器，去掉 block 后仍保持三按钮单行可读 */
-.proxy-mode-segmented {
-  min-width: 320px;
-  max-width: 100%;
-}
-
-.proxy-mode-segmented :deep(.el-segmented__item) {
-  white-space: nowrap;
-  padding: 0 16px;
-}
-
-/* 窄屏垂直堆叠：三段一行 -> 三行一列，释放水平空间 */
-@media screen and (max-width: 539px) {
-  .proxy-mode-segmented {
-    min-width: 0;
-    width: 100%;
   }
 }
 </style>

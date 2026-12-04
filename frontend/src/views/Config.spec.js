@@ -52,8 +52,8 @@ vi.mock('@/api/recentDownloads', () => ({
   },
 }))
 
-const factory = () =>
-  mount(Config, {
+const factory = (Comp = Config) =>
+  mount(Comp, {
     global: {
       stubs: {
         // 子对话框组件
@@ -108,6 +108,23 @@ const factory = () =>
       },
     },
   })
+
+// 动态 import Config.vue → 拿到**全新**的 composable 单例：
+// useFavoritesConfig 的状态是模块级 singleton，静态 import 的 Config.vue 在
+// vi.resetModules() 后仍持有第一次的实例（state.loaded=true → 不再发 GET，
+// 且各用例互相污染）。动态 import 会重新求值整张模块图 → 状态干净、
+// GET 会重新发；api mock 仍是同一个对象（vi.mock 工厂结果共享）。
+const freshFactory = async () => {
+  const { default: Comp } = await import('./Config.vue')
+  return factory(Comp)
+}
+
+// 临时替换 api.get 的实现，测试结束后恢复
+const withApiGet = (api, impl) => {
+  const prev = api.get.getMockImplementation()
+  api.get.mockImplementation(impl)
+  return () => api.get.mockImplementation(prev)
+}
 
 // 找到菜单项的 helper：避免重复写 wrapper.findAll...find 文本
 const clickMenuItem = async (wrapper, label) => {
@@ -240,7 +257,7 @@ describe('Config.vue 收藏夹分页（3 个新开关 + saveFavoritesConfig）',
     expect(groups[2].attributes('data-disabled')).toBe('false')
   })
 
-  it('点击「保存收藏夹配置」→ PUT /config/favorites 带 7 个 snake_case 字段（不含 enable_favorite_folder / folder_page_size）', async () => {
+  it('点击「保存收藏夹配置」→ PUT /config/favorites 带全量 snake_case 字段（含 enable_favorite_folder）', async () => {
     const { default: api } = await import('@/api')
     const wrapper = factory()
     await flushPromises()
@@ -264,9 +281,10 @@ describe('Config.vue 收藏夹分页（3 个新开关 + saveFavoritesConfig）',
       preview_order: expect.any(String),
       include_online: expect.any(Boolean),
     }))
-    // 冗余字段 enable_favorite_folder 不再随保存发送
+    // 后端 PUT 是整对象替换：不带 enable_favorite_folder 会被重置为默认值 → 必须带上
     const sent = api.put.mock.calls.find((c) => c[0] === '/config/favorites')?.[1]
-    expect(sent).not.toHaveProperty('enable_favorite_folder')
+    expect(sent).toHaveProperty('enable_favorite_folder')
+    expect(typeof sent.enable_favorite_folder).toBe('boolean')
     // 「每页收藏夹个数」已移除：不再随保存发送
     expect(sent).not.toHaveProperty('folder_page_size')
   })
@@ -307,6 +325,225 @@ describe('Config.vue 收藏夹分页（3 个新开关 + saveFavoritesConfig）',
     }))
     // 刚开启 → 立即拉角标
     expect(recentDownloadsApi.getCount).toHaveBeenCalled()
+  })
+})
+
+describe('Config.vue 收藏夹配置提交（脏标记 + 延迟提交）', () => {
+  // /config/favorites 的 PUT 调用
+  const favPuts = (api) => api.put.mock.calls.filter((c) => c[0] === '/config/favorites')
+
+  // radio-group 顺序：主页显示收藏夹(0) / 我的最爱(1) / 自动下载(2) / 随机浏览(3)
+  //                   / 最近下载(4) / 收藏夹大小(5) / 预览图顺序(6) / 包含未下载图片(7)
+  const favGroups = (wrapper) => wrapper.find('.favorites-section').findAll('.radio-group-stub')
+
+  const clickSave = async (wrapper) => {
+    const btn = wrapper.findAll('button').find((b) => b.text().includes('保存收藏夹配置'))
+    expect(btn).toBeDefined()
+    btn.trigger('click')
+    await flushPromises()
+  }
+
+  // 服务端配置：与 localStorage 兜底值故意不同（用于验证回滚基准取的是服务端值）
+  const SERVER_CONFIG = {
+    button_mode: 'hidden',
+    tile_size: '8',
+    preview_order: 'random',
+    include_online: false,
+    enable_my_favorites: false,
+    enable_random_browse: false,
+    enable_favorite_autodownload: true,
+    enable_recent_downloads: false,
+    enable_favorite_folder: true,
+  }
+
+  it('radio 切换只标 dirty，不立即发请求（连点不再反复写盘）', async () => {
+    const { default: api } = await import('@/api')
+    api.put.mockClear()
+    const wrapper = await freshFactory()
+    await flushPromises()
+    await clickMenuItem(wrapper, '收藏夹配置')
+    const groups = favGroups(wrapper)
+
+    wrapper.vm.favoritesForm.enableMyFavorites = true
+    await groups[1].trigger('change')
+    wrapper.vm.favoritesForm.tileSize = '6'
+    await groups[5].trigger('change')
+    await flushPromises()
+
+    // 没点保存、也没离开分页 → 一个请求都不该发
+    expect(favPuts(api)).toHaveLength(0)
+  })
+
+  it('点「保存收藏夹配置」→ 立即提交一份全量快照', async () => {
+    const { default: api } = await import('@/api')
+    api.put.mockClear()
+    const wrapper = await freshFactory()
+    await flushPromises()
+    await clickMenuItem(wrapper, '收藏夹配置')
+    const groups = favGroups(wrapper)
+
+    wrapper.vm.favoritesForm.enableMyFavorites = true
+    await groups[1].trigger('change')
+    await flushPromises()
+
+    await clickSave(wrapper)
+
+    expect(favPuts(api)).toHaveLength(1)
+    const sent = favPuts(api)[0][1]
+    expect(sent.enable_my_favorites).toBe(true)
+    // 全量快照：其余字段也要带上（后端是整对象替换）
+    expect(sent).toHaveProperty('button_mode')
+    expect(sent).toHaveProperty('tile_size')
+    expect(sent).toHaveProperty('preview_order')
+    expect(sent).toHaveProperty('include_online')
+    expect(sent).toHaveProperty('enable_recent_downloads')
+    expect(sent).toHaveProperty('enable_favorite_autodownload')
+    // 后端整对象替换 → enable_favorite_folder 也必须原样带回
+    expect(sent).toHaveProperty('enable_favorite_folder')
+  })
+
+  it('切走收藏夹分页 → 兜底提交一次（把未落盘的改动存下来）', async () => {
+    const { default: api } = await import('@/api')
+    api.put.mockClear()
+    const wrapper = await freshFactory()
+    await flushPromises()
+    await clickMenuItem(wrapper, '收藏夹配置')
+    const groups = favGroups(wrapper)
+
+    wrapper.vm.favoritesForm.previewOrder = 'asc'
+    await groups[6].trigger('change')
+    await flushPromises()
+    expect(favPuts(api)).toHaveLength(0)
+
+    // 切到「高级功能」→ 离开收藏夹分页 → 兜底提交
+    await clickMenuItem(wrapper, '高级功能')
+
+    expect(favPuts(api)).toHaveLength(1)
+    expect(favPuts(api)[0][1].preview_order).toBe('asc')
+  })
+
+  it('关闭配置弹窗（组件卸载）→ 兜底提交仍然落盘', async () => {
+    const { default: api } = await import('@/api')
+    api.put.mockClear()
+    const wrapper = await freshFactory()
+    await flushPromises()
+    await clickMenuItem(wrapper, '收藏夹配置')
+    const groups = favGroups(wrapper)
+
+    wrapper.vm.favoritesForm.enableRandomBrowse = true
+    await groups[3].trigger('change')
+    await flushPromises()
+
+    // el-dialog destroy-on-close → 关闭即卸载
+    wrapper.unmount()
+    await flushPromises()
+
+    expect(favPuts(api)).toHaveLength(1)
+    expect(favPuts(api)[0][1].enable_random_browse).toBe(true)
+  })
+
+  it('没有改动时切走分页 → 不发请求', async () => {
+    const { default: api } = await import('@/api')
+    api.put.mockClear()
+    const wrapper = await freshFactory()
+    await flushPromises()
+    await clickMenuItem(wrapper, '收藏夹配置')
+    await clickMenuItem(wrapper, '高级功能')
+
+    expect(favPuts(api)).toHaveLength(0)
+  })
+
+  it('连续拨动多个开关 → 提交只发一次，payload 含全部改动', async () => {
+    const { default: api } = await import('@/api')
+    api.put.mockClear()
+    const wrapper = await freshFactory()
+    await flushPromises()
+    await clickMenuItem(wrapper, '收藏夹配置')
+    const groups = favGroups(wrapper)
+
+    wrapper.vm.favoritesForm.enableRandomBrowse = true
+    await groups[3].trigger('change')
+    wrapper.vm.favoritesForm.tileSize = '6'
+    await groups[5].trigger('change')
+    await flushPromises()
+
+    await clickSave(wrapper)
+
+    // 合并成一次提交，且携带两处改动（快照语义）
+    expect(favPuts(api)).toHaveLength(1)
+    const sent = favPuts(api)[0][1]
+    expect(sent.enable_random_browse).toBe(true)
+    expect(sent.tile_size).toBe('6')
+  })
+
+  it('PUT 失败 → 回滚到服务端已确认值（不是 localStorage 陈旧值）', async () => {
+    const { default: api } = await import('@/api')
+    api.put.mockClear()
+    const restore = withApiGet(api, (url) => {
+      if (url === '/config/favorites') return Promise.resolve({ data: { ...SERVER_CONFIG } })
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await freshFactory()
+    await flushPromises()
+    await flushPromises()
+    await clickMenuItem(wrapper, '收藏夹配置')
+    const groups = favGroups(wrapper)
+
+    // 服务端值已回填进表单
+    expect(wrapper.vm.favoritesForm.buttonMode).toBe('hidden')
+
+    // 让 favorites 的 PUT 失败（tag-cache 等其它 PUT 不受影响）
+    api.put.mockImplementationOnce((url) => {
+      if (url === '/config/favorites') return Promise.reject(new Error('boom'))
+      return Promise.resolve({ data: {} })
+    })
+
+    wrapper.vm.favoritesForm.buttonMode = 'default'
+    await groups[0].trigger('change')
+    await flushPromises()
+    await clickSave(wrapper)
+
+    // 回滚到服务端已确认值 'hidden'，而不是 localStorage 的 'shown'，也不是失败的 'default'
+    expect(wrapper.vm.favoritesForm.buttonMode).toBe('hidden')
+    restore()
+  })
+
+  it('服务端 GET 迟到 → 不回灌用户刚拨动的字段', async () => {
+    const { default: api } = await import('@/api')
+    api.put.mockClear()
+    // 挂起的 GET：模拟后端慢响应
+    let resolveGet
+    const restore = withApiGet(api, (url) => {
+      if (url === '/config/favorites') {
+        return new Promise((resolve) => {
+          resolveGet = resolve
+        })
+      }
+      return Promise.resolve({ data: {} })
+    })
+
+    const wrapper = await freshFactory()
+    await flushPromises()
+    await clickMenuItem(wrapper, '收藏夹配置')
+    const groups = favGroups(wrapper)
+
+    // 用户先拨动「收藏夹大小」→ 标 dirty
+    wrapper.vm.favoritesForm.tileSize = '6'
+    await groups[5].trigger('change')
+    await flushPromises()
+
+    // 服务端配置这时才回来（tile_size='8'）
+    expect(typeof resolveGet).toBe('function')
+    resolveGet({ data: { ...SERVER_CONFIG } })
+    await flushPromises()
+    await flushPromises()
+
+    // 用户改过的字段不被回灌
+    expect(wrapper.vm.favoritesForm.tileSize).toBe('6')
+    // 未改动的字段正常同步服务端值
+    expect(wrapper.vm.favoritesForm.buttonMode).toBe('hidden')
+    restore()
   })
 })
 
