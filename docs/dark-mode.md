@@ -245,7 +245,7 @@ EP 表格**多层元素各自有白底**，需逐层覆盖：
 
 特异性 **(0,5,0)**，**无 `!important`**。
 
-**修复**（App.vue 全局样式，3 条规则）：
+**修复**（App.vue 全局样式，2 条规则）：
 
 ```css
 /* 未选基底：加 :not(.is-active) 限定，避免覆盖 EP 选中态蓝色 */
@@ -255,11 +255,6 @@ EP 表格**多层元素各自有白底**，需逐层覆盖：
   border-color: var(--border-color);
   outline-color: var(--border-color);  /* EP 用 outline 而非 border 描边 */
 }
-/* 首尾按钮圆角重置（EP 自带 first/last 圆角，深色下保持一致） */
-.dark-mode .el-radio-button:not(.is-active):first-child .el-radio-button__inner,
-.dark-mode .el-radio-button:not(.is-active):last-child .el-radio-button__inner {
-  border-radius: 0;
-}
 /* hover：未选 hover 文字变蓝 + 背景变深灰（与 el-segmented 一致） */
 .dark-mode .el-radio-button:not(.is-active) .el-radio-button__inner:hover {
   color: var(--el-color-primary);
@@ -267,6 +262,12 @@ EP 表格**多层元素各自有白底**，需逐层覆盖：
   outline-color: var(--border-color);
 }
 ```
+
+> **历史注记（2026-12-05 移除圆角重置）**：旧版曾有第 3 条规则
+> `.dark-mode .el-radio-button:not(.is-active):first-child/:last-child .el-radio-button__inner { border-radius: 0 }`，
+> 以 (0,5,0) 特异性压过 EP 原生首尾圆角（first-child `4px 0 0 4px` / last-child `0 4px 4px 0`），
+> 导致夜间模式 radio 组首尾呈直角（配置页收藏夹 tab 的开关最明显），与日间模式不一致。
+> 该规则已删除：**夜间模式不再覆盖 border-radius，直接沿用 EP 原生首尾圆角**，明暗两态观感一致。
 
 **关键修复点**：去掉所有 `!important` + 加 `:not(.is-active)` 限定未选基底。
 
@@ -286,6 +287,7 @@ EP 表格**多层元素各自有白底**，需逐层覆盖：
 **适配日期**：
 - 2026-08-22（v1.1.10）：初版，仅覆盖未选基底
 - 2026-08-25（v1.1.11）：修复选中态蓝色丢失 + hover 加背景反馈
+- 2026-12-05：移除首尾 `border-radius: 0` 重置，夜间模式沿用 EP 原生首尾圆角（与日间一致）
 
 ### 4.7 其他组件
 

@@ -432,10 +432,10 @@ html, body {
   border-color: var(--border-color);
   outline-color: var(--border-color);  /* EP 用 outline 而非 border 描边，见 radio-button.scss L26 */
 }
-.dark-mode .el-radio-button:not(.is-active):first-child .el-radio-button__inner,
-.dark-mode .el-radio-button:not(.is-active):last-child .el-radio-button__inner {
-  border-radius: 0;
-}
+/* 首尾圆角：不重置，保留 EP 原生 first/last 圆角
+   （first-child: 4px 0 0 4px / last-child: 0 4px 4px 0），与日间模式一致。
+   旧版这里有一条 border-radius: 0 重置规则，会让夜间模式 radio 组首尾变直角
+   （配置页收藏夹 tab 的开关尤其明显），已移除。详见 docs/dark-mode.md §4.6。 */
 /* hover：未选 hover 时文字变蓝 + 背景变深灰（与 el-segmented hover #4a4a4a 一致） */
 .dark-mode .el-radio-button:not(.is-active) .el-radio-button__inner:hover {
   color: var(--el-color-primary);
