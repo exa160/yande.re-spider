@@ -269,12 +269,20 @@ EP 表格**多层元素各自有白底**，需逐层覆盖：
 > 导致夜间模式 radio 组首尾呈直角（配置页收藏夹 tab 的开关最明显），与日间模式不一致。
 > 该规则已删除：**夜间模式不再覆盖 border-radius，直接沿用 EP 原生首尾圆角**，明暗两态观感一致。
 
+> **历史注记（2026-12-05 选中态调暗）**：选中态仍由 EP `.is-active` 规则驱动（特异性高于未选基底，无冲突），
+> 但色值来源从 EP 默认亮蓝 `--el-color-primary`（#409EFF）改为 `:root.dark-mode` 里覆盖的变量：
+> `--el-radio-button-checked-bg-color: #2563eb` / `--el-radio-button-checked-border-color: #2563eb`。
+> EP 选中态样式以 `var(--el-radio-button-checked-bg-color, var(--el-color-primary))` 引用这组变量
+> （背景 / 边框 / 左侧 box-shadow 同源），覆盖变量即让选中态一次性同步为深一档的蓝，
+> 与主按钮 / segmented 的 #2563eb、switch 的 #1e6fd9 一致，无需与 `.is-active` 选择器对抗。
+> 文字色沿用 EP 默认白色（对 #2563eb 对比度达标）。
+
 **关键修复点**：去掉所有 `!important` + 加 `:not(.is-active)` 限定未选基底。
 
 | 状态 | 规则 | 特异性 | 胜出 | 视觉效果 |
 |------|------|--------|------|----------|
 | 未选基底 | App.vue `:not(.is-active)` 覆盖 | (0,4,0) | ✅ App.vue | 深灰底 + 浅字 |
-| **选中态** | EP `.is-active ... + .__inner` | (0,5,0) | ✅ EP | **蓝色底 + 白字** |
+| **选中态** | EP `.is-active ... + .__inner`（色值来自 `:root.dark-mode` 的 `--el-radio-button-checked-*`） | (0,5,0) | ✅ EP | **深蓝底 #2563eb + 白字** |
 | 未选 hover | App.vue `:not(.is-active):hover` | (0,5,0) | ✅ App.vue | 深灰底 + 蓝字 |
 
 **为什么不能用 `!important`**：`!important` 优先级 > 无 `!important`，无论特异性高低。
@@ -282,12 +290,12 @@ EP 表格**多层元素各自有白底**，需逐层覆盖：
 
 **参考实现差异**：
 - `el-segmented`（§4.2）选中态由 CSS 变量 `--el-segmented-item-selected-bg-color` 驱动，覆盖变量不会冲突 → 不需要 `:not(.is-selected)` 限定
-- `el-radio-button` 选中态由类名选择器驱动，覆盖属性会被 `!important` 吞掉 → 必须 `:not(.is-active)` 限定
+- `el-radio-button` 选中态由类名选择器驱动，覆盖属性会被 `!important` 吞掉 → 必须 `:not(.is-active)` 限定；但选中态**色值本身是变量驱动**（`--el-radio-button-checked-*`），调暗选中态覆盖变量即可（见上方历史注记）
 
 **适配日期**：
 - 2026-08-22（v1.1.10）：初版，仅覆盖未选基底
 - 2026-08-25（v1.1.11）：修复选中态蓝色丢失 + hover 加背景反馈
-- 2026-12-05：移除首尾 `border-radius: 0` 重置，夜间模式沿用 EP 原生首尾圆角（与日间一致）
+- 2026-12-05：① 移除首尾 `border-radius: 0` 重置，夜间模式沿用 EP 原生首尾圆角（与日间一致）；② `--el-radio-button-checked-bg/border-color: #2563eb` 调暗选中态，与其他夜间控件同步
 
 ### 4.7 其他组件
 

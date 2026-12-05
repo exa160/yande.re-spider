@@ -72,6 +72,15 @@ html, body {
   --skeleton-sweep: rgba(255, 255, 255, 0.08);
   --skeleton-sweep-soft: rgba(255, 255, 255, 0.08);
   --hover-bg: #3d3d3d;
+  /* radio-button 选中态调暗：EP 默认用亮蓝 --el-color-primary(#409EFF)，
+     与夜间其他控件（主按钮 / segmented #2563eb、switch #1e6fd9）不同步，
+     配置页收藏夹 tab 里选中开关与已调暗的保存按钮对比刺眼。
+     radio-button 选中态是变量驱动的（--el-radio-button-checked-*，
+     见 EP radio-button.scss），覆盖变量即可让背景 / 边框 / 左侧 box-shadow
+     一次性同步为深一档的蓝，无需与 .is-active 选择器对抗。
+     详见 docs/dark-mode.md §4.6。 */
+  --el-radio-button-checked-bg-color: #2563eb;
+  --el-radio-button-checked-border-color: #2563eb;
 }
 
 /* 全局背景色 */
