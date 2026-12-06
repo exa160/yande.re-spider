@@ -261,6 +261,13 @@ EP 表格**多层元素各自有白底**，需逐层覆盖：
   background: #4a4a4a;
   outline-color: var(--border-color);
 }
+/* 选中态 outline：EP 用 outline（var(--el-border)）描按钮边，夜间 --el-border-color
+   仍是日间值 #dcdfe6（项目未启用 EP 官方暗色主题）→ 选中按钮带一圈白边；
+   右侧那段 outline 被 DOM 顺序靠后的相邻按钮背景盖住，观感「右边少一边」。
+   对齐选中边框色，让描边融入背景。 */
+.dark-mode .el-radio-button.is-active .el-radio-button__inner {
+  outline-color: var(--el-radio-button-checked-border-color, #2563eb);
+}
 ```
 
 > **历史注记（2026-12-05 移除圆角重置）**：旧版曾有第 3 条规则
@@ -277,12 +284,28 @@ EP 表格**多层元素各自有白底**，需逐层覆盖：
 > 与主按钮 / segmented 的 #2563eb、switch 的 #1e6fd9 一致，无需与 `.is-active` 选择器对抗。
 > 文字色沿用 EP 默认白色（对 #2563eb 对比度达标）。
 
+> **历史注记（2026-12-06 选中态调暗修正）**：上一版把变量覆盖写在 `:root.dark-mode`，**实测不生效**——
+> EP 在 `.el-radio-button` 自身重新声明了 `--el-radio-button-checked-*: var(--el-color-primary)`
+> （radio-button.scss），元素自身的自定义属性声明永远压过从 `:root` 继承的值，选中态仍解析为 #409EFF。
+> 现改为覆盖在组件级 `.dark-mode .el-radio-button` 上，背景 / 边框 / 左侧 box-shadow 正确同步为 #2563eb。
+> **教训**：覆盖 EP 组件自定义属性时，若组件自身也声明了同名变量，`:root` 级覆盖必然失效，必须下到组件级选择器。
+
+> **历史注记（2026-12-06 选中态白边修正）**：变量调暗后选中态仍有一圈白边、且右边缺一段——
+> EP 的按钮描边走的是 `outline: var(--el-border)`（radio-button.scss），不是 `border`；
+> 项目未启用 EP 官方暗色主题，`--el-border-color` 恒为日间值 `#dcdfe6`，而上面的暗色规则
+> 只覆盖了 `:not(.is-active)` 的 `outline-color`，选中态漏覆盖 → 白边。
+> 右边「缺一边」是 EP outline 邻接机制：outline 画在元素盒外，右侧相邻按钮在 DOM 中
+> 绘制更晚，其背景盖住选中项右缘 outline（末项选中时右缘其实可见，同样发白）。
+> 修复：新增 `.dark-mode .el-radio-button.is-active .el-radio-button__inner { outline-color: <选中色> }`，
+> 描边融入蓝色背景后白边与缺边同时消失。
+
 **关键修复点**：去掉所有 `!important` + 加 `:not(.is-active)` 限定未选基底。
 
 | 状态 | 规则 | 特异性 | 胜出 | 视觉效果 |
 |------|------|--------|------|----------|
 | 未选基底 | App.vue `:not(.is-active)` 覆盖 | (0,4,0) | ✅ App.vue | 深灰底 + 浅字 |
-| **选中态** | EP `.is-active ... + .__inner`（色值来自 `:root.dark-mode` 的 `--el-radio-button-checked-*`） | (0,5,0) | ✅ EP | **深蓝底 #2563eb + 白字** |
+| **选中态** | EP `.is-active ... + .__inner`（色值来自 `.dark-mode .el-radio-button` 覆盖的 `--el-radio-button-checked-*`） | (0,5,0) | ✅ EP | **深蓝底 #2563eb + 白字** |
+| 选中态 outline | App.vue `.is-active ... { outline-color }`（EP 描边用 outline 非 border） | (0,5,0) | ✅ App.vue | 描边同选中色，无白边 |
 | 未选 hover | App.vue `:not(.is-active):hover` | (0,5,0) | ✅ App.vue | 深灰底 + 蓝字 |
 
 **为什么不能用 `!important`**：`!important` 优先级 > 无 `!important`，无论特异性高低。
@@ -296,6 +319,8 @@ EP 表格**多层元素各自有白底**，需逐层覆盖：
 - 2026-08-22（v1.1.10）：初版，仅覆盖未选基底
 - 2026-08-25（v1.1.11）：修复选中态蓝色丢失 + hover 加背景反馈
 - 2026-12-05：① 移除首尾 `border-radius: 0` 重置，夜间模式沿用 EP 原生首尾圆角（与日间一致）；② `--el-radio-button-checked-bg/border-color: #2563eb` 调暗选中态，与其他夜间控件同步
+- 2026-12-06：修复②的变量覆盖放在 `:root.dark-mode` 不生效的问题（EP 在 `.el-radio-button` 自身重声明变量，自身声明压过继承），覆盖下移到组件级 `.dark-mode .el-radio-button`
+- 2026-12-06（第二轮）：修复选中态白边 / 右边缺一边——EP 描边走 `outline`，夜间 `--el-border-color` 仍为 #dcdfe6；新增 `.is-active` 的 `outline-color` 覆盖对齐选中色
 
 ### 4.7 其他组件
 
@@ -393,6 +418,8 @@ background: linear-gradient(
 | hover 字与背景同色 | `--el-segmented-item-hover-color` 误设为背景色 | 设为文字色 `var(--text-primary)` |
 | segmented 选中滑块颜色不变 | 未设 `--el-segmented-item-selected-bg-color`（只设了 `-active-`） | 补设 `-selected-` 变量 |
 | **el-radio-button 选中态丢失蓝色** | **覆盖规则用 `!important`，吞掉 EP `.is-active` 选择器（无 `!important`，特异性 0,5,0）的蓝色背景** | **去掉 `!important` + 加 `:not(.is-active)` 限定未选基底** |
+| el-radio-button 选中态调暗不生效（仍 #409EFF） | 变量覆盖写在 `:root.dark-mode`，但 EP 在 `.el-radio-button` 自身重声明 `--el-radio-button-checked-*`，元素自身声明压过继承 | 覆盖下移到 `.dark-mode .el-radio-button`（见 §4.6） |
+| el-radio-button 选中态白边、右边缺一边 | EP 描边用 `outline: var(--el-border)`，夜间 `--el-border-color` 仍为 #dcdfe6；右缘 outline 被相邻按钮背景盖住 | `.dark-mode .el-radio-button.is-active .el-radio-button__inner { outline-color: <选中色> }`（见 §4.6） |
 | el-radio-button hover 无视觉反馈 | 只改 `color`，未改 `background` | hover 加 `background: #4a4a4a`（与 el-segmented 一致） |
 | 表格局部白色 | 只覆盖了 `.el-table`，漏了 cell/body/fixed-patch | 逐层覆盖（见 §4.4） |
 | 分页白色 | 只改 `color`，未改 `--el-pagination-bg-color` | 覆盖变量 + btn/pager 元素 |
@@ -416,4 +443,4 @@ background: linear-gradient(
 
 ---
 
-*最后更新：v1.1.11 el-radio-button 选中态蓝色丢失修复（2026-08-25，去掉 `!important` + 加 `:not(.is-active)` 限定 + hover 加背景反馈，更新 §4.6 与 §6）*
+*最后更新：2026-12-06 ① el-radio-button 选中态调暗变量从 `:root.dark-mode` 下移到 `.dark-mode .el-radio-button`（EP 自身重声明变量压过继承）；② 修复选中态白边 / 右边缺一边（EP 描边用 outline，新增 `.is-active` outline-color 覆盖）。更新 §4.6 与 §6*

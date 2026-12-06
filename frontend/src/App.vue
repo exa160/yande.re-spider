@@ -72,13 +72,20 @@ html, body {
   --skeleton-sweep: rgba(255, 255, 255, 0.08);
   --skeleton-sweep-soft: rgba(255, 255, 255, 0.08);
   --hover-bg: #3d3d3d;
-  /* radio-button 选中态调暗：EP 默认用亮蓝 --el-color-primary(#409EFF)，
-     与夜间其他控件（主按钮 / segmented #2563eb、switch #1e6fd9）不同步，
-     配置页收藏夹 tab 里选中开关与已调暗的保存按钮对比刺眼。
-     radio-button 选中态是变量驱动的（--el-radio-button-checked-*，
-     见 EP radio-button.scss），覆盖变量即可让背景 / 边框 / 左侧 box-shadow
-     一次性同步为深一档的蓝，无需与 .is-active 选择器对抗。
-     详见 docs/dark-mode.md §4.6。 */
+}
+
+/* radio-button 选中态调暗：EP 默认用亮蓝 --el-color-primary(#409EFF)，
+   与夜间其他控件（主按钮 / segmented #2563eb、switch #1e6fd9）不同步，
+   配置页收藏夹 tab 里选中开关与已调暗的保存按钮对比刺眼。
+   radio-button 选中态是变量驱动的（--el-radio-button-checked-*，
+   见 EP radio-button.scss），覆盖变量即可让背景 / 边框 / 左侧 box-shadow
+   一次性同步为深一档的蓝，无需与 .is-active 选择器对抗。
+   ⚠️ 必须覆盖在 .dark-mode .el-radio-button 上，不能放 :root.dark-mode：
+   EP 在 .el-radio-button 自身重新声明了 --el-radio-button-checked-*
+   （值为 var(--el-color-primary)），元素自身的自定义属性声明永远压过
+   从 :root 继承的值，:root 级覆盖实测不生效（选中态仍是 #409EFF）。
+   详见 docs/dark-mode.md §4.6。 */
+.dark-mode .el-radio-button {
   --el-radio-button-checked-bg-color: #2563eb;
   --el-radio-button-checked-border-color: #2563eb;
 }
@@ -450,6 +457,14 @@ html, body {
   color: var(--el-color-primary);
   background: #4a4a4a;
   outline-color: var(--border-color);
+}
+/* 选中态 outline：EP 用 outline（var(--el-border)）描按钮边，夜间 --el-border-color
+   仍是日间值 #dcdfe6（项目未启用 EP 官方暗色主题），选中按钮因此带一圈白边；
+   右边那段 outline 又被 DOM 顺序靠后的相邻按钮背景盖住，观感「右边少一边」。
+   把 outline-color 对齐选中边框色，让描边融入背景、白边消失。
+   详见 docs/dark-mode.md §4.6。 */
+.dark-mode .el-radio-button.is-active .el-radio-button__inner {
+  outline-color: var(--el-radio-button-checked-border-color, #2563eb);
 }
 
 /* el-alert 暗色适配 */
