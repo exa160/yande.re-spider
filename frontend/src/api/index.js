@@ -21,27 +21,19 @@ const api = axios.create({
   paramsSerializer,
 })
 
-// 请求拦截器
-api.interceptors.request.use(
-  config => {
-    return config
-  },
-  error => {
-    return Promise.reject(error)
-  }
-)
-
 // 响应拦截器
 api.interceptors.response.use(
   response => {
     return response.data
   },
   error => {
-    // 提取错误信息
+    // 提取错误信息。注意：这里把 axios 错误拍平成纯对象（没有 error.response），
+    // 调用方判断 HTTP 状态请用 status（网络层错误为 null），不要再写 e.response.data.*。
     const errorInfo = {
       code: error.response?.data?.code || 'UNKNOWN',
       message: error.response?.data?.message || error.message || 'Unknown error',
-      detail: error.response?.data?.data?.detail || null
+      detail: error.response?.data?.data?.detail || null,
+      status: error.response?.status ?? null,
     }
     return Promise.reject(errorInfo)
   }

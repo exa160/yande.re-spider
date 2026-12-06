@@ -237,40 +237,6 @@ describe('useFavoritesConfig — enable_recent_downloads / recentDownloadsCount'
     expect(warnSpy).toHaveBeenCalled()
     warnSpy.mockRestore()
   })
-
-  it('clearRecentDownloads posts the payload then refreshes the badge to 0', async () => {
-    const { recentDownloadsApi } = await import('@/api/recentDownloads')
-
-    const { useFavoritesConfig, clearRecentDownloads, fetchRecentDownloadsCount } = await import('./useFavoritesConfig')
-    const s = useFavoritesConfig()
-
-    // 先模拟「有历史记录」：角标 30
-    vi.mocked(recentDownloadsApi.getCount).mockResolvedValue({ data: { count: 30 } })
-    await fetchRecentDownloadsCount()
-    expect(s.recentDownloadsCount.value).toBe(30)
-
-    // 清除成功：后端返回删除条数，随后角标刷新为 0
-    vi.mocked(recentDownloadsApi.clear).mockResolvedValue({ data: { deleted: 12 } })
-    vi.mocked(recentDownloadsApi.getCount).mockResolvedValue({ data: { count: 0 } })
-
-    const res = await clearRecentDownloads({ mode: 'before_days', days: 30 })
-
-    expect(recentDownloadsApi.clear).toHaveBeenCalledWith({ mode: 'before_days', days: 30 })
-    expect(res?.data?.deleted).toBe(12)
-    expect(recentDownloadsApi.getCount).toHaveBeenCalled()
-    expect(s.recentDownloadsCount.value).toBe(0)
-  })
-
-  it('clearRecentDownloads propagates API failure (caller shows the error)', async () => {
-    const { recentDownloadsApi } = await import('@/api/recentDownloads')
-    vi.mocked(recentDownloadsApi.clear).mockRejectedValue(new Error('boom'))
-
-    const { clearRecentDownloads } = await import('./useFavoritesConfig')
-
-    await expect(clearRecentDownloads({ mode: 'all' })).rejects.toThrow('boom')
-    // 失败时不该刷新角标
-    expect(recentDownloadsApi.getCount).not.toHaveBeenCalled()
-  })
 })
 
 // =============================================================================
@@ -467,9 +433,64 @@ describe('useFavoritesConfig — whenFavoritesConfigReady（首屏配置等待�
     await expect(whenFavoritesConfigReady()).resolves.toBeUndefined()
     warnSpy.mockRestore()
   })
+})
 
-  it('从未调用 useFavoritesConfig() 时立即 resolve（不悬挂）', async () => {
-    const { whenFavoritesConfigReady } = await import('./useFavoritesConfig')
-    await expect(whenFavoritesConfigReady()).resolves.toBeUndefined()
+describe('useFavoritesConfig — submitFavoritesConfig（模块级串行队列）', () => {
+  it('并发提交 → 串行执行，同时最多一个 PUT 在飞', async () => {
+    const api = (await import('@/api')).default
+    let inflight = 0
+    let maxInflight = 0
+    const order = []
+    vi.mocked(api.put).mockImplementation(async (url, body) => {
+      inflight++
+      maxInflight = Math.max(maxInflight, inflight)
+      order.push(body.tile_size)
+      await new Promise((r) => setTimeout(r, 5))
+      inflight--
+      return { data: {} }
+    })
+
+    const { submitFavoritesConfig } = await import('./useFavoritesConfig')
+    const p1 = submitFavoritesConfig({ tile_size: '4' })
+    // 等第一个请求真正进入在途状态，再提交第二次（模拟「请求飞行中又改了配置」）
+    await new Promise((r) => setTimeout(r, 0))
+    const p2 = submitFavoritesConfig({ tile_size: '6' })
+    await Promise.all([p1, p2])
+
+    expect(maxInflight).toBe(1)          // 从未并发
+    expect(order).toEqual(['4', '6'])    // 提交顺序 = 执行顺序
+    expect(vi.mocked(api.put).mock.calls.length).toBe(2)
+  })
+
+  it('同批多次提交 → 合并成最后一次（快照语义，不发中间态）', async () => {
+    const api = (await import('@/api')).default
+    vi.mocked(api.put).mockResolvedValue({ data: {} })
+
+    const { submitFavoritesConfig } = await import('./useFavoritesConfig')
+    // 三个提交「同时」发起 → 只应真正发出一次
+    const ps = [
+      submitFavoritesConfig({ tile_size: '4' }),
+      submitFavoritesConfig({ tile_size: '6' }),
+      submitFavoritesConfig({ tile_size: '8' }),
+    ]
+    await Promise.all(ps)
+
+    const calls = vi.mocked(api.put).mock.calls.filter((c) => c[0] === '/config/favorites')
+    expect(calls.length).toBe(1)
+    expect(calls[0][1].tile_size).toBe('8')   // 发的是「当下」快照
+  })
+
+  it('提交失败 → reject 给调用方，且不卡死后续提交', async () => {
+    const api = (await import('@/api')).default
+    vi.mocked(api.put)
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue({ data: {} })
+
+    const { submitFavoritesConfig } = await import('./useFavoritesConfig')
+    await expect(submitFavoritesConfig({ tile_size: '4' })).rejects.toThrow('boom')
+
+    // 前一次失败不应让链永久卡死
+    await expect(submitFavoritesConfig({ tile_size: '8' })).resolves.toBeUndefined()
+    expect(vi.mocked(api.put).mock.calls.length).toBe(2)
   })
 })

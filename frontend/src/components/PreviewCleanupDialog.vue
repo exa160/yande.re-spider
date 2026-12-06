@@ -88,7 +88,6 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { Loading } from '@element-plus/icons-vue'
 import { cleanupPreviews } from '@/api'
 
 const props = defineProps({
@@ -226,15 +225,6 @@ function formatDuration(ms) {
 
 .state-alert {
   margin: 12px 0;
-}
-
-.loading-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 20px 0;
-  color: var(--text-secondary, #606266);
-  font-size: 13px;
 }
 
 .stat-grid {

@@ -74,6 +74,22 @@ html, body {
   --hover-bg: #3d3d3d;
 }
 
+/* radio-button 选中态调暗：EP 默认用亮蓝 --el-color-primary(#409EFF)，
+   与夜间其他控件（主按钮 / segmented #2563eb、switch #1e6fd9）不同步，
+   配置页收藏夹 tab 里选中开关与已调暗的保存按钮对比刺眼。
+   radio-button 选中态是变量驱动的（--el-radio-button-checked-*，
+   见 EP radio-button.scss），覆盖变量即可让背景 / 边框 / 左侧 box-shadow
+   一次性同步为深一档的蓝，无需与 .is-active 选择器对抗。
+   ⚠️ 必须覆盖在 .dark-mode .el-radio-button 上，不能放 :root.dark-mode：
+   EP 在 .el-radio-button 自身重新声明了 --el-radio-button-checked-*
+   （值为 var(--el-color-primary)），元素自身的自定义属性声明永远压过
+   从 :root 继承的值，:root 级覆盖实测不生效（选中态仍是 #409EFF）。
+   详见 docs/dark-mode.md §4.6。 */
+.dark-mode .el-radio-button {
+  --el-radio-button-checked-bg-color: #2563eb;
+  --el-radio-button-checked-border-color: #2563eb;
+}
+
 /* 全局背景色 */
 body {
   background-color: var(--bg-primary);
@@ -432,15 +448,23 @@ html, body {
   border-color: var(--border-color);
   outline-color: var(--border-color);  /* EP 用 outline 而非 border 描边，见 radio-button.scss L26 */
 }
-.dark-mode .el-radio-button:not(.is-active):first-child .el-radio-button__inner,
-.dark-mode .el-radio-button:not(.is-active):last-child .el-radio-button__inner {
-  border-radius: 0;
-}
+/* 首尾圆角：不重置，保留 EP 原生 first/last 圆角
+   （first-child: 4px 0 0 4px / last-child: 0 4px 4px 0），与日间模式一致。
+   旧版这里有一条 border-radius: 0 重置规则，会让夜间模式 radio 组首尾变直角
+   （配置页收藏夹 tab 的开关尤其明显），已移除。详见 docs/dark-mode.md §4.6。 */
 /* hover：未选 hover 时文字变蓝 + 背景变深灰（与 el-segmented hover #4a4a4a 一致） */
 .dark-mode .el-radio-button:not(.is-active) .el-radio-button__inner:hover {
   color: var(--el-color-primary);
   background: #4a4a4a;
   outline-color: var(--border-color);
+}
+/* 选中态 outline：EP 用 outline（var(--el-border)）描按钮边，夜间 --el-border-color
+   仍是日间值 #dcdfe6（项目未启用 EP 官方暗色主题），选中按钮因此带一圈白边；
+   右边那段 outline 又被 DOM 顺序靠后的相邻按钮背景盖住，观感「右边少一边」。
+   把 outline-color 对齐选中边框色，让描边融入背景、白边消失。
+   详见 docs/dark-mode.md §4.6。 */
+.dark-mode .el-radio-button.is-active .el-radio-button__inner {
+  outline-color: var(--el-radio-button-checked-border-color, #2563eb);
 }
 
 /* el-alert 暗色适配 */

@@ -262,11 +262,10 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Aim, ArrowLeft, Clock, Delete, Edit, Folder, FolderOpened, RefreshRight, Search, Star, Timer, VideoPlay } from '@element-plus/icons-vue'
 import { triggerFolderSchedule } from '@/api/favorites'
-import { useFavoritesConfig } from '@/composables/useFavoritesConfig'
 import { useFavoriteFoldersList } from '@/composables/useFavoriteFoldersList'
 import FolderTile from './FolderTile.vue'
 
@@ -284,15 +283,11 @@ const emit = defineEmits(['select', 'longPress', 'create', 'update', 'delete', '
 // 统一 prop 读取：优先 realFolders（新契约），fallback 到 folders（AdvancedQuery 老传法）
 const foldersProp = computed(() => props.realFolders ?? props.folders ?? [])
 
-const { enableMyFavorites, enableRandomBrowse, myFavoritesCount } = useFavoritesConfig()
-
 // 虚拟磁贴 prepend：复用 useFavoriteFoldersList composable（Task 19 重构消除重复实现）
 // 面板列表场景不需要 API 调（与 Gallery folders 视图不同），因此 fetchPreview=false
 // displayFolders 直接绑给模板，保持原行为不变
-const panelPageRef = ref(1)  // 面板总是"第 1 页"语义（prepend 总生效）
 const { displayFolders: displayFoldersList } = useFavoriteFoldersList({
   realFolders: foldersProp,
-  page: panelPageRef,
   fetchPreview: false,
 })
 // 兼容模板中既有的 `virtualTiles` 引用：从合并列表里筛出虚拟磁贴
@@ -351,13 +346,6 @@ const folderSearchKeyword = ref('')
 
 // 触发中状态：正在触发的 folder.id 集合（用于按钮 loading 防重复点击）
 const triggeringSet = ref(new Set())
-
-// 设备是否支持精细 hover（用于决定按钮是 hover 显示还是常驻）
-const hasHover = ref(true)
-
-// matchMedia 监听引用（用于 onUnmounted 清理）
-let mqlRef = null
-const onMqChange = (e) => { hasHover.value = e.matches }
 
 const pad2 = (n) => String(n).padStart(2, '0')
 
@@ -525,26 +513,12 @@ const handleTrigger = async (folder) => {
     ElMessage.success(`后台更新中：${folder.name}`)
     emit('triggered', folder)
   } catch (e) {
-    const msg = e?.response?.data?.message || e?.message || '未知错误'
+    const msg = e?.message || '未知错误'
     ElMessage.error(`触发失败：${msg}`)
   } finally {
     triggeringSet.value.delete(folder.id)
   }
 }
-
-// 设备能力检测：精细指针设备才支持 hover
-onMounted(() => {
-  mqlRef = window.matchMedia('(hover: hover) and (pointer: fine)')
-  hasHover.value = mqlRef.matches
-  mqlRef.addEventListener('change', onMqChange)
-})
-
-onUnmounted(() => {
-  if (mqlRef) {
-    mqlRef.removeEventListener('change', onMqChange)
-    mqlRef = null
-  }
-})
 
 const resetForm = () => {
   form.name = ''

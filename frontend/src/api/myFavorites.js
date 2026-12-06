@@ -33,16 +33,6 @@ export const myFavoritesApi = {
   },
 
   /**
-   * 分页列出我的最爱
-   * @param {number} page - 页码（默认 1）
-   * @param {number} pageSize - 每页条数（默认 20）
-   * @returns {Promise<{total: number, data: Array}>}
-   */
-  list(page = 1, pageSize = 20) {
-    return api.get('/my_favorites', { params: { page, page_size: pageSize } })
-  },
-
-  /**
    * 分页列出我的最爱对应的 YandeData 图片（瀑布流二级页）。
    *
    * 响应结构对齐 `/api/v1/gallery/load`（GalleryLoadResponse）：前端用

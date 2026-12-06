@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { nextTick } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import Gallery from './Gallery.vue'
+import ImagePreviewOverlay from '@/components/ImagePreviewOverlay.vue'
 
 // 详情页走 <teleport to="body">，且 vite.config.js 的 test 段没有 setupFiles
 // （即未调用 VTU 的 enableAutoUnmount），因此 wrapper 不会被自动卸载，teleport
@@ -202,6 +203,12 @@ const findImageGallery = (wrapper) =>
   wrapper
     .findAllComponents({ name: 'WaterfallGallery' })
     .find((w) => w.props('itemType') !== 'folder')
+
+// 预览浮层拆分（ImagePreviewOverlay）后，详情布局 / 尺寸计算 / 单图下载 /
+// URL 构造 / tag 等绑定移到了子组件；Gallery 只保留 currentImage /
+// previewVisible（v-model 下发）。测试经 findComponent 取子组件 vm 触达，
+// 断言语义与原 wrapper.vm.xxx 完全一致。
+const overlayVm = (wrapper) => wrapper.findComponent(ImagePreviewOverlay).vm
 
 const factory = () => {
   const wrapper = mount(Gallery, {
@@ -929,7 +936,7 @@ describe('Gallery.vue 收藏夹一级浏览加载更多契约（客户端切片�
     getAllFoldersMock.mockClear()
 
     expect(wrapper.vm.folderHasMore).toBe(true)
-    wrapper.vm.handleFolderScrollBottom()
+    wrapper.vm.loadMoreFolders()
     await flushPromises()
 
     const wfg = wrapper.findComponent({ name: 'WaterfallGallery' })
@@ -971,7 +978,7 @@ describe('Gallery.vue 收藏夹一级浏览加载更多契约（客户端切片�
     // 6 列 × 3 行 = 18 → 首页 18 条
     expect(wrapper.vm.currentFolders).toHaveLength(18)
 
-    wrapper.vm.handleFolderScrollBottom()
+    wrapper.vm.loadMoreFolders()
     await flushPromises()
     // 累计 36 条 = 2 * 18 → 每列 6 个，无残缺行
     expect(wrapper.vm.currentFolders).toHaveLength(36)
@@ -1194,13 +1201,13 @@ describe('Gallery.vue querySource 扩展 v2（我的最爱 / 随机浏览）', (
 
     // 在线模式图片：file_url 走 http 分支 → fetch 缓存原图
     const onlineImg = { id: 100, file_url: 'https://example.com/x.jpg' }
-    const url = wrapper.vm.getDetailUrl(onlineImg)
+    const url = overlayVm(wrapper).getDetailUrl(onlineImg)
     expect(url).toContain('/api/v1/gallery/cache/preview/fetch/100')
     expect(url).toContain('include_favorite_status=true')
 
     // 本地模式图片：file_url 是本地路径 → 走 original 分支
     const localImg = { id: 200, file_url: 'pictures/200.jpg' }
-    const localUrl = wrapper.vm.getDetailUrl(localImg)
+    const localUrl = overlayVm(wrapper).getDetailUrl(localImg)
     expect(localUrl).toContain('/api/v1/gallery/cache/original/pictures/200.jpg')
     expect(localUrl).toContain('include_favorite_status=true')
   })
@@ -1215,7 +1222,7 @@ describe('Gallery.vue querySource 扩展 v2（我的最爱 / 随机浏览）', (
     await flushPromises()
 
     const img = { id: 300, file_url: 'https://example.com/x.jpg' }
-    const url = wrapper.vm.getDetailUrl(img)
+    const url = overlayVm(wrapper).getDetailUrl(img)
     expect(url).toContain('/api/v1/gallery/cache/preview/fetch/300')
     expect(url).not.toContain('include_favorite_status')
   })
@@ -1230,7 +1237,7 @@ describe('Gallery.vue querySource 扩展 v2（我的最爱 / 随机浏览）', (
     await flushPromises()
 
     const img = { id: 400, file_url: 'https://example.com/x.jpg' }
-    const url = wrapper.vm.getDetailUrl(img)
+    const url = overlayVm(wrapper).getDetailUrl(img)
     expect(url).toContain('/api/v1/gallery/cache/preview/fetch/400')
     expect(url).toContain('include_favorite_status=true')
   })
@@ -1580,7 +1587,7 @@ describe('Gallery.vue 下载态标记（单图 / 批量 / 收藏自动下载）'
     await flushPromises()
     const image = await openImageDetail(wrapper, { id: 8001, down_flag: false })
 
-    await wrapper.vm.handleDownload()
+    await overlayVm(wrapper).handleDownload()
     await flushPromises()
 
     expect(apiMock.post).toHaveBeenCalledWith('/download/task', { image_id: 8001 })
@@ -1596,7 +1603,7 @@ describe('Gallery.vue 下载态标记（单图 / 批量 / 收藏自动下载）'
     const wrapper = factory()
     await flushPromises()
     const image = await openImageDetail(wrapper, { id: 8002, down_flag: false })
-    await wrapper.vm.handleDownload()
+    await overlayVm(wrapper).handleDownload()
     await flushPromises()
     expect(downStateOf(image)).toBe('downloading')
 
@@ -1616,7 +1623,7 @@ describe('Gallery.vue 下载态标记（单图 / 批量 / 收藏自动下载）'
     const wrapper = factory()
     await flushPromises()
     const image = await openImageDetail(wrapper, { id: 8003, down_flag: false })
-    await wrapper.vm.handleDownload()
+    await overlayVm(wrapper).handleDownload()
     await flushPromises()
 
     apiMock.get.mockResolvedValueOnce({
@@ -1635,10 +1642,10 @@ describe('Gallery.vue 下载态标记（单图 / 批量 / 收藏自动下载）'
     await flushPromises()
     await openImageDetail(wrapper, { id: 8004, down_flag: false })
 
-    await wrapper.vm.handleDownload()
+    await overlayVm(wrapper).handleDownload()
     await flushPromises()
     apiMock.post.mockClear()
-    await wrapper.vm.handleDownload()
+    await overlayVm(wrapper).handleDownload()
     await flushPromises()
 
     expect(apiMock.post).not.toHaveBeenCalled()
@@ -1760,7 +1767,7 @@ describe('Gallery.vue 工具栏下载入口（角标 + 动效）', () => {
     wrapper.vm.previewVisible = true
     await flushPromises()
 
-    await wrapper.vm.handleDownload()
+    await overlayVm(wrapper).handleDownload()
     await flushPromises()
 
     expect(badgeText(wrapper)).toBe('1')
@@ -2644,13 +2651,13 @@ describe('Gallery.vue 详情布局（桌面 rail / 移动 dock）', () => {
       const wrapper = factory()
       await flushPromises()
       await openDetail(wrapper)
-      wrapper.vm.calculatePreviewSize()
+      overlayVm(wrapper).calculatePreviewSize()
       await flushPromises()
 
       const widthBefore = parseFloat(wrapperEl().style.width)
       const toggle = document.querySelector('.float-footer-right')
       expect(toggle.getAttribute('data-arrow')).toBe('right')
-      wrapper.vm.toggleInfoPanel()
+      overlayVm(wrapper).toggleInfoPanel()
       await flushPromises()
 
       const detail = document.body.querySelector('.image-detail')
@@ -2678,14 +2685,14 @@ describe('Gallery.vue 详情布局（桌面 rail / 移动 dock）', () => {
       const wrapper = factory()
       await flushPromises()
       await openDetail(wrapper, { width: 1080, height: 1920 })
-      wrapper.vm.calculatePreviewSize()
+      overlayVm(wrapper).calculatePreviewSize()
       await flushPromises()
 
       const widthBefore = wrapperEl().style.width
       const heightBefore = wrapperEl().style.height
       const toggle = document.querySelector('.float-footer-right')
       expect(toggle.getAttribute('data-arrow')).toBe('down')
-      wrapper.vm.toggleInfoPanel()
+      overlayVm(wrapper).toggleInfoPanel()
       await flushPromises()
 
       const detail = document.body.querySelector('.image-detail')
@@ -2714,12 +2721,12 @@ describe('Gallery.vue 详情布局（桌面 rail / 移动 dock）', () => {
       const wrapper = factory()
       await flushPromises()
       await openDetail(wrapper, { width: 1080, height: 1920 })
-      wrapper.vm.calculatePreviewSize()
+      overlayVm(wrapper).calculatePreviewSize()
       await flushPromises()
 
       const widthBefore = wrapperEl().style.width
       const heightBefore = wrapperEl().style.height
-      wrapper.vm.toggleInfoPanel()
+      overlayVm(wrapper).toggleInfoPanel()
       await flushPromises()
 
       const closeBtn = document.body.querySelector('.image-detail .detail-icon')
@@ -2727,7 +2734,7 @@ describe('Gallery.vue 详情布局（桌面 rail / 移动 dock）', () => {
       closeBtn.click()
       await flushPromises()
 
-      expect(wrapper.vm.infoPanelExpanded).toBe(false)
+      expect(overlayVm(wrapper).infoPanelExpanded).toBe(false)
       expect(document.body.querySelector('.image-detail')).toBeNull()
       expect(wrapperEl().style.width).toBe(widthBefore)
       expect(wrapperEl().style.height).toBe(heightBefore)
@@ -2759,9 +2766,9 @@ describe('Gallery.vue 详情布局（桌面 rail / 移动 dock）', () => {
         return Promise.resolve({ data: [], has_more: false })
       })
       await openDetail(wrapper, { tags: ['tagme', 'foo'] })
-      wrapper.vm.calculatePreviewSize()
+      overlayVm(wrapper).calculatePreviewSize()
       await flushPromises()
-      wrapper.vm.toggleInfoPanel()
+      overlayVm(wrapper).toggleInfoPanel()
       await flushPromises()
 
       const refreshBtn = document.body.querySelector('.image-detail .detail-refresh')
@@ -2786,9 +2793,9 @@ describe('Gallery.vue 详情布局（桌面 rail / 移动 dock）', () => {
       const wrapper = factory()
       await flushPromises()
       await openDetail(wrapper, { tags: ['foo', 'bar'] })
-      wrapper.vm.calculatePreviewSize()
+      overlayVm(wrapper).calculatePreviewSize()
       await flushPromises()
-      wrapper.vm.toggleInfoPanel()
+      overlayVm(wrapper).toggleInfoPanel()
       await flushPromises()
 
       const refreshBtn = document.body.querySelector('.image-detail .detail-refresh')
@@ -2812,9 +2819,9 @@ describe('Gallery.vue 详情布局（桌面 rail / 移动 dock）', () => {
       const wrapper = factory()
       await flushPromises()
       await openDetail(wrapper, { tags: ['foo', 'bar'] })
-      wrapper.vm.calculatePreviewSize()
+      overlayVm(wrapper).calculatePreviewSize()
       await flushPromises()
-      wrapper.vm.toggleInfoPanel()
+      overlayVm(wrapper).toggleInfoPanel()
       await flushPromises()
 
       const copyBtn = [...document.body.querySelectorAll('.image-detail button.detail-action')]
@@ -2837,9 +2844,9 @@ describe('Gallery.vue 详情布局（桌面 rail / 移动 dock）', () => {
       const wrapper = factory()
       await flushPromises()
       await openDetail(wrapper)
-      wrapper.vm.calculatePreviewSize()
+      overlayVm(wrapper).calculatePreviewSize()
       await flushPromises()
-      wrapper.vm.toggleInfoPanel()
+      overlayVm(wrapper).toggleInfoPanel()
       await flushPromises()
       expect(document.body.querySelector('.image-detail').getAttribute('data-layout')).toBe('rail')
       expect(document.querySelector('.float-footer-right').getAttribute('data-arrow')).toBe('left')
@@ -2906,12 +2913,12 @@ describe('Gallery.vue 详情形态按屏幕方向判定', () => {
       const wrapper = factory()
       await flushPromises()
       await openDetail(wrapper)
-      wrapper.vm.calculatePreviewSize()
+      overlayVm(wrapper).calculatePreviewSize()
       await flushPromises()
-      wrapper.vm.toggleInfoPanel()
+      overlayVm(wrapper).toggleInfoPanel()
       await flushPromises()
 
-      expect(wrapper.vm.detailLayout).toBe('rail')
+      expect(overlayVm(wrapper).detailLayout).toBe('rail')
       expect(detailLayoutOf(wrapper)).toBe('rail')
       expect(document.body.querySelector('.image-detail').getAttribute('data-layout')).toBe('rail')
       // 侧栏方向箭头：rail 用左右箭头
@@ -2927,12 +2934,12 @@ describe('Gallery.vue 详情形态按屏幕方向判定', () => {
       const wrapper = factory()
       await flushPromises()
       await openDetail(wrapper)
-      wrapper.vm.calculatePreviewSize()
+      overlayVm(wrapper).calculatePreviewSize()
       await flushPromises()
-      wrapper.vm.toggleInfoPanel()
+      overlayVm(wrapper).toggleInfoPanel()
       await flushPromises()
 
-      expect(wrapper.vm.detailLayout).toBe('dock')
+      expect(overlayVm(wrapper).detailLayout).toBe('dock')
       expect(detailLayoutOf(wrapper)).toBe('dock')
       expect(document.body.querySelector('.image-detail').getAttribute('data-layout')).toBe('dock')
       // dock 用上下箭头
@@ -2949,7 +2956,7 @@ describe('Gallery.vue 详情形态按屏幕方向判定', () => {
       await flushPromises()
       await openDetail(wrapper)
       await flushPromises()
-      expect(wrapper.vm.detailLayout).toBe('rail')
+      expect(overlayVm(wrapper).detailLayout).toBe('rail')
     } finally {
       restoreViewport()
     }
@@ -2962,7 +2969,7 @@ describe('Gallery.vue 详情形态按屏幕方向判定', () => {
       await flushPromises()
       await openDetail(wrapper)
       await flushPromises()
-      expect(wrapper.vm.detailLayout).toBe('dock')
+      expect(overlayVm(wrapper).detailLayout).toBe('dock')
     } finally {
       restoreViewport()
     }
@@ -2975,7 +2982,7 @@ describe('Gallery.vue 详情形态按屏幕方向判定', () => {
       await flushPromises()
       await openDetail(wrapper)
       await flushPromises()
-      expect(wrapper.vm.detailLayout).toBe('dock')
+      expect(overlayVm(wrapper).detailLayout).toBe('dock')
       expect(detailLayoutOf(wrapper)).toBe('dock')
     } finally {
       restoreViewport()
@@ -2989,7 +2996,7 @@ describe('Gallery.vue 详情形态按屏幕方向判定', () => {
       await flushPromises()
       await openDetail(wrapper)
       await flushPromises()
-      expect(wrapper.vm.detailLayout).toBe('rail')
+      expect(overlayVm(wrapper).detailLayout).toBe('rail')
     } finally {
       restoreViewport()
     }
@@ -3001,9 +3008,9 @@ describe('Gallery.vue 详情形态按屏幕方向判定', () => {
       const wrapper = factory()
       await flushPromises()
       await openDetail(wrapper)
-      wrapper.vm.calculatePreviewSize()
+      overlayVm(wrapper).calculatePreviewSize()
       await flushPromises()
-      expect(wrapper.vm.detailLayout).toBe('dock')
+      expect(overlayVm(wrapper).detailLayout).toBe('dock')
 
       // 转成横屏
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: 844 })
@@ -3011,13 +3018,13 @@ describe('Gallery.vue 详情形态按屏幕方向判定', () => {
       window.dispatchEvent(new Event('resize'))
       await flushPromises()
 
-      expect(wrapper.vm.detailLayout).toBe('rail')
+      expect(overlayVm(wrapper).detailLayout).toBe('rail')
       // 展开详情后图片要给侧栏让位 → 宽度不超过视口减去侧栏(280)+间距(16)+留白(24)
-      wrapper.vm.toggleInfoPanel()
+      overlayVm(wrapper).toggleInfoPanel()
       await flushPromises()
-      wrapper.vm.calculatePreviewSize()
+      overlayVm(wrapper).calculatePreviewSize()
       await flushPromises()
-      const width = parseFloat(wrapper.vm.previewContainerStyle.width)
+      const width = parseFloat(overlayVm(wrapper).previewContainerStyle.width)
       expect(width).toBeLessThanOrEqual(844 - 280 - 16 - 24 + 1)
     } finally {
       restoreViewport()
@@ -3516,5 +3523,31 @@ describe('Gallery.vue 返回一级页定位到当前 folder', () => {
     } finally {
       restore()
     }
+  })
+})
+
+describe('Gallery.vue loadMore 失败回退页码（A1 回归）', () => {
+  it('loadImages 失败时 loadMore 回退 currentPage，下次翻页不跳页', async () => {
+    const wrapper = factory()
+    await flushPromises()
+    expect(wrapper.vm.currentPage).toBe(1)
+
+    // 第 2 页请求失败：loadImages 内部消化错误（返回 false），loadMore 必须回退页码，
+    // 否则 currentPage 停在 2，下一次 loadMore 直接请求第 3 页，第 2 页内容被永久跳过。
+    apiMock.post.mockRejectedValueOnce(new Error('network down'))
+    await wrapper.vm.loadMore()
+    await flushPromises()
+
+    expect(wrapper.vm.currentPage).toBe(1)
+    expect(wrapper.vm.isLoadingMore).toBe(false)
+
+    // 恢复后重试：再次 loadMore 请求的仍是第 2 页
+    apiMock.post.mockResolvedValueOnce({ data: [{ id: 101 }], has_more: false })
+    await wrapper.vm.loadMore()
+    await flushPromises()
+
+    expect(wrapper.vm.currentPage).toBe(2)
+    const lastPayload = apiMock.post.mock.calls[apiMock.post.mock.calls.length - 1][1]
+    expect(lastPayload.page).toBe(2)
   })
 })

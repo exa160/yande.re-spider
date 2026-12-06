@@ -1,0 +1,96 @@
+/* 跨分区共享样式（自 Config.vue 的两个 style 块合并迁移而来，规则与先后顺序原样保留）。
+ *
+ * 为什么是全局（非 scoped）：六个配置分区已拆到 src/views/config/ 下的子组件，
+ * 以下类被多个子组件复用（如 .refresh-item 高级功能与收藏夹共用、.config-form
+ * 被 api / downloader / database 三分区共用）。scoped 样式无法穿透到兄弟组件；
+ * 若提升到 Config.vue 用 :deep() 会把选择器特异性抬高一级，改变 .refresh-item
+ * 与其修饰类 .refresh-item--stacked 之间「靠源码顺序决胜」的层叠关系。
+ * 这些类名仅在配置分区内使用（已全局检索确认无其它页面引用），无样式污染风险。
+ */
+
+/* ---- 表单（api / downloader / database 分区） ---- */
+.config-form .el-form-item {
+  margin-bottom: 12px;
+}
+
+.config-form .el-input-number {
+  width: 120px;
+}
+
+/* ---- 行布局（高级功能 / 收藏夹分区；.param-tip 另被下载器分区复用） ---- */
+.advanced-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+
+.advanced-desc {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-bottom: 20px;
+}
+
+.refresh-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.refresh-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--bg-primary);
+  border-radius: 8px;
+}
+
+.refresh-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.refresh-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.refresh-params {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.param-tip {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* 更新标签：主行（说明 + 刷新按钮）+ 定时更新选项区，纵向排列。
+   该修饰类目前仅高级功能分区使用，但它的层叠依赖与上方 .refresh-item 的
+   先后顺序（移动端媒体查询里的 .refresh-item 规则会覆盖它），必须同表存放。 */
+.refresh-item--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+/* ---- 移动端适配（分区共享部分；分区专属规则见各子组件 style） ---- */
+@media screen and (max-width: 768px) {
+  .refresh-controls {
+    gap: 12px;
+  }
+
+  .refresh-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .refresh-item .el-button {
+    width: 100%;
+  }
+}

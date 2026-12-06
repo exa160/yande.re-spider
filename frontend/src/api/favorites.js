@@ -9,11 +9,6 @@ export function getAllFolders() {
   return api.get('/favorites')
 }
 
-// 获取单个收藏夹详情
-export function getFolder(folderId) {
-  return api.get(`/favorites/${folderId}`)
-}
-
 // 创建收藏夹
 export function createFolder(data) {
   return api.post('/favorites', data)
@@ -27,11 +22,6 @@ export function updateFolder(folderId, data) {
 // 删除收藏夹
 export function deleteFolder(folderId) {
   return api.delete(`/favorites/${folderId}`)
-}
-
-// 批量更新排序
-export function reorderFolders(folderIds) {
-  return api.post('/favorites/reorder', { folder_ids: folderIds })
 }
 
 // 单个收藏夹预览（收藏夹一级页逐 folder 异步加载）
@@ -53,16 +43,6 @@ export function previewFolder(
 // 需要强制刷新时传 { force: true }（后端会忽略 TTL）。
 export function refreshOnlineCount(folderId, params = {}) {
   return api.post(`/favorites/${folderId}/refresh-online`, null, { params })
-}
-
-/**
- * 重算收藏夹的本地数量（后端跑一次 tags LIKE + down_flag 的 COUNT）
- *
- * ⚠️ 开销随已下载库线性放大，不要在高频路径调用。
- * 需要「写入一个已知值」时用 setLocalCount（O(1)）；此函数保留给手动刷新按钮。
- */
-export function updateLocalCount(folderId, count) {
-  return api.post(`/favorites/${folderId}/refresh`)
 }
 
 /**
@@ -90,20 +70,4 @@ export function getFolderScheduleStatus(folderId) {
 // 重置 last_synced_id：value=null 清空，value=整数 设为该值
 export function resetFolderSync(folderId, value = null) {
   return api.post(`/favorites/${folderId}/schedule/reset-sync`, { value })
-}
-
-export default {
-  getAllFolders,
-  getFolder,
-  createFolder,
-  updateFolder,
-  deleteFolder,
-  reorderFolders,
-  previewFolder,
-  updateLocalCount,
-  setLocalCount,
-  refreshOnlineCount,
-  triggerFolderSchedule,
-  getFolderScheduleStatus,
-  resetFolderSync,
 }
