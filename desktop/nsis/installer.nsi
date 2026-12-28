@@ -20,7 +20,7 @@
 !define APP_UNINSTALL "uninstall.exe"
 !define APP_VERSION "1.1.9"
 !define APP_PUBLISHER "exa160"
-!define APP_COPYRIGHT "MIT License"
+!define APP_COPYRIGHT "MITNC-1.1 License"
 !define MUI_ABORTWARNING
 
 ; 默认安装目录（per-user，无需管理员）

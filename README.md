@@ -1,5 +1,7 @@
 # Yande.re Spider Next
 
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
 基于 FastAPI + Vue3 的 yande.re **图片下载管理工具**，支持图片批量下载、标签管理、本地浏览等功能。
 
 ## 功能预览
@@ -223,4 +225,8 @@ uvicorn service:main_app --host 0.0.0.0 --port 8000 --workers 2
 
 ## 许可证
 
-MIT License
+本项目采用 [MIT + No Capture License (MITNC-1.1)](LICENSE)（SPDX: `LicenseRef-MITNC-1.1`）。
+
+MITNC-1.1 是基于 MIT 条款的 **source-available** 许可证，并非 OSI 开源许可证。除协议定义的排除主体外，使用、复制、修改、分发与商用均免费；具体排除条件、安全港条款与免责声明以 [LICENSE](LICENSE) 原文为准。
+
+协议原文与说明：[the-shop/mitnc](https://github.com/the-shop/mitnc)。
