@@ -92,7 +92,7 @@ async def get_recent_downloads_preview(
     limit: int = Query(8, ge=1, le=20, description="预览图数量上限"),
     tile_size: Optional[str] = Query(
         None,
-        description="tile 尺寸占位（adaptive/small/medium/large）。"
+        description="tile 尺寸占位（adaptive/4/6/8，兼容旧值 small/medium/large）。"
         "与 /my_favorites/preview、/random_browse/preview URL 形态保持一致，本接口不消费该值",
     ),
 ) -> BaseResponse[MyFavoritePreviewResponse]:

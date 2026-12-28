@@ -75,7 +75,7 @@ async def get_random_browse_preview(
     ),
     tile_size: Optional[str] = Query(
         None,
-        description="tile 尺寸占位（adaptive/small/medium/large）。与 /my_favorites/preview URL 形态保持一致",
+        description="tile 尺寸占位（adaptive/4/6/8，兼容旧值 small/medium/large）。与 /my_favorites/preview URL 形态保持一致",
     ),
 ) -> BaseResponse[MyFavoritePreviewResponse]:
     """随机抽样本地图片用作磁贴预览图。

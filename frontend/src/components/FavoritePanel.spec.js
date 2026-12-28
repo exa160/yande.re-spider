@@ -41,15 +41,35 @@ vi.mock('@/api', () => ({
   },
 }))
 
+const { wakeDownloadStateMock } = vi.hoisted(() => ({ wakeDownloadStateMock: vi.fn() }))
+vi.mock('@/composables/useDownloadState', () => ({
+  useDownloadState: () => ({ wake: wakeDownloadStateMock }),
+}))
+
 const FavoritePanel = (await import('./FavoritePanel.vue')).default
 const { useFavoritesConfig } = await import('@/composables/useFavoritesConfig')
+const api = (await import('@/api')).default
 
 // Element Plus stubs（与项目其他 spec 保持一致）
 const elementStubs = {
   'el-icon': { template: '<i class="el-icon-stub"><slot/></i>' },
   'el-tag': { template: '<span class="el-tag-stub"><slot/></span>' },
-  'el-button': { template: '<button class="el-button-stub" @click="$emit(\'click\')"><slot/></button>' },
-  'el-input': { template: '<input class="el-input-stub" />' },
+  'el-button': {
+    props: ['disabled', 'title', 'loading', 'type', 'circle', 'text'],
+    emits: ['click'],
+    template: '<button class="el-button-stub" :disabled="disabled" :title="title" @click="$emit(\'click\', $event)"><slot/></button>',
+  },
+  'el-input': {
+    props: ['modelValue', 'placeholder'],
+    emits: ['update:modelValue', 'input', 'keydown.enter'],
+    template: `<input
+      class="el-input-stub"
+      :value="modelValue"
+      :placeholder="placeholder"
+      @input="$emit('update:modelValue', $event.target.value); $emit('input', $event.target.value)"
+      @keydown.enter="$emit('keydown.enter', $event)"
+    />`,
+  },
   'el-form': { template: '<form><slot/></form>' },
   'el-form-item': { template: '<div class="el-form-item-stub"><slot/></div>' },
   'el-radio-group': { template: '<div><slot/></div>' },
@@ -78,6 +98,7 @@ beforeEach(() => {
   cfg.enableRecentDownloads.value = false
   cfg.myFavoritesCount.value = 0
   cfg.recentDownloadsCount.value = 0
+  wakeDownloadStateMock.mockClear()
   // 注意：FavoritePanel 不再 router.push（URL 污染修复），故此处不验证 router.push 调用
 })
 
@@ -376,5 +397,154 @@ describe('FavoritePanel.vue 调度徽章/游标与 schedule_enabled 解绑', () 
     // el-form-item stub 不渲染 label，「上次同步至」即游标行内容
     expect(wrapper.text()).toContain('上次同步至')
     expect(wrapper.text()).toContain('#4321')
+  })
+})
+
+describe('FavoritePanel.vue 手动立即执行', () => {
+  it('立即执行成功后调用 wake()，让空闲的下载轮询重新发现后端任务', async () => {
+    const folder = {
+      id: 903,
+      name: 'run_now_folder',
+      tags: 'run_now_tag',
+      local_count: 0,
+      schedule_enabled: false,
+    }
+    const wrapper = factory({ realFolders: [folder] })
+    await flushPromises()
+
+    const triggerBtn = wrapper.find('.folder-trigger-btn')
+    expect(triggerBtn.exists()).toBe(true)
+    await triggerBtn.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('triggered')).toBeTruthy()
+    expect(wakeDownloadStateMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('FavoritePanel.vue 同步游标编辑', () => {
+  const baseFolder = {
+    id: 904,
+    name: 'cursor_folder',
+    tags: 'cursor_tag',
+    local_count: 0,
+    schedule_enabled: false,
+    last_synced_id: 4321,
+  }
+
+  const openEdit = async (wrapper, folder = baseFolder) => {
+    wrapper.vm.openEdit(folder)
+    await flushPromises()
+  }
+
+  beforeEach(() => {
+    api.get.mockReset()
+    api.get.mockResolvedValue({ data: { preview_images: [] } })
+  })
+
+  it('默认保持原展示样式并隐藏四个小按钮，点击游标后才进入编辑', async () => {
+    const wrapper = factory({ realFolders: [baseFolder] })
+    await openEdit(wrapper)
+
+    expect(wrapper.text()).toContain('上次同步至')
+    expect(wrapper.text()).toContain('#4321')
+    expect(wrapper.find('.sync-cursor-btn').exists()).toBe(false)
+    expect(wrapper.find('.sync-cursor-input').exists()).toBe(false)
+
+    await wrapper.find('.sync-cursor-value').trigger('click')
+
+    expect(wrapper.findAll('.sync-cursor-btn')).toHaveLength(4)
+    expect(wrapper.find('.sync-cursor-input').exists()).toBe(true)
+  })
+
+  it('未初始化仍按原样式展示，点击后可以自定义起始游标并确认', async () => {
+    const folder = { ...baseFolder, last_synced_id: null }
+    const wrapper = factory({ realFolders: [folder] })
+    await openEdit(wrapper, folder)
+
+    expect(wrapper.text()).toContain('未初始化')
+    expect(wrapper.find('.sync-cursor-btn').exists()).toBe(false)
+
+    await wrapper.find('.sync-cursor-value').trigger('click')
+    const input = wrapper.find('.sync-cursor-input')
+    await input.setValue('5555')
+    await wrapper.find('button[title="确认编辑"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('update-cursor')).toBeTruthy()
+    expect(wrapper.emitted('update-cursor').at(-1)[0]).toMatchObject({
+      value: 5555,
+    })
+    expect(wrapper.find('.sync-cursor-btn').exists()).toBe(false)
+  })
+
+  it('已初始化时修改数字并确认，发送新游标值', async () => {
+    const wrapper = factory({ realFolders: [baseFolder] })
+    await openEdit(wrapper)
+
+    await wrapper.find('.sync-cursor-value').trigger('click')
+    await wrapper.find('.sync-cursor-input').setValue('7777')
+    await wrapper.find('button[title="确认编辑"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('update-cursor').at(-1)[0]).toMatchObject({
+      value: 7777,
+    })
+    expect(wrapper.find('.sync-cursor-btn').exists()).toBe(false)
+  })
+
+  it('取消编辑恢复原值且不发送更新事件', async () => {
+    const wrapper = factory({ realFolders: [baseFolder] })
+    await openEdit(wrapper)
+
+    await wrapper.find('.sync-cursor-value').trigger('click')
+    await wrapper.find('.sync-cursor-input').setValue('9999')
+    await wrapper.find('button[title="取消编辑"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('update-cursor')).toBeFalsy()
+    expect(wrapper.text()).toContain('#4321')
+    expect(wrapper.find('.sync-cursor-btn').exists()).toBe(false)
+  })
+
+  it('M 获取本地最新后填入并直接确认', async () => {
+    api.get.mockResolvedValueOnce({
+      data: { preview_images: [{ id: 1269815 }] },
+    })
+    const wrapper = factory({ realFolders: [baseFolder] })
+    await openEdit(wrapper)
+
+    await wrapper.find('.sync-cursor-value').trigger('click')
+    await wrapper.find('button[title="获取本地最新并填入确定"]').trigger('click')
+    await flushPromises()
+
+    expect(api.get).toHaveBeenCalledWith(
+      expect.stringContaining('/favorites/904/preview?')
+    )
+    expect(wrapper.emitted('update-cursor').at(-1)[0]).toMatchObject({
+      value: 1269815,
+    })
+    expect(wrapper.find('.sync-cursor-btn').exists()).toBe(false)
+  })
+
+  it('R 需要二次点击才清除，首次点击仅进入确认态并更新文案', async () => {
+    const wrapper = factory({ realFolders: [baseFolder] })
+    await openEdit(wrapper)
+
+    await wrapper.find('.sync-cursor-value').trigger('click')
+    const clearBtn = wrapper.findAll('.sync-cursor-btn').at(3)
+    expect(clearBtn.attributes('title')).toBe('游标清除，将全量重扫获取缺漏图片。')
+
+    await clearBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('reset-sync')).toBeFalsy()
+    expect(wrapper.findAll('.sync-cursor-btn').at(3).attributes('title'))
+      .toBe('再次点击确认：游标清除，将全量重扫获取缺漏图片。')
+
+    await wrapper.findAll('.sync-cursor-btn').at(3).trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('reset-sync')).toBeTruthy()
+    expect(wrapper.emitted('reset-sync').at(-1)[0]).toMatchObject({ id: 904 })
+    expect(wrapper.find('.sync-cursor-btn').exists()).toBe(false)
   })
 })

@@ -214,26 +214,84 @@
              「重置游标」按钮的操作也只对游标生效，与定时任务无关。 -->
         <el-form-item v-if="currentEditingFolder" label="同步游标" class="sync-cursor-form-item">
           <div class="sync-cursor-row">
-            <span class="sync-cursor-value">
-              <template v-if="currentEditingFolder.last_synced_id != null">
-                上次同步至 <strong>#{{ currentEditingFolder.last_synced_id }}</strong>
+            <span
+              class="sync-cursor-value"
+              :class="{ 'is-editing': cursorEditing }"
+              :title="cursorEditing ? '' : '点击编辑同步游标'"
+              @click="startCursorEdit"
+            >
+              <template v-if="cursorEditing">
+                <template v-if="currentEditingFolder.last_synced_id != null">
+                  上次同步至
+                </template>
+                <span class="sync-cursor-hash">#</span>
+                <el-input
+                  ref="cursorInputRef"
+                  v-model="cursorDraft"
+                  class="sync-cursor-input"
+                  size="small"
+                  inputmode="numeric"
+                  maxlength="12"
+                  placeholder="未初始化"
+                  @input="sanitizeCursorDraft"
+                  @keydown.enter="handleConfirmEdit"
+                  @click.stop
+                />
               </template>
               <template v-else>
-                <em>未初始化</em>
+                <template v-if="currentEditingFolder.last_synced_id != null">
+                  上次同步至 <strong>#{{ currentEditingFolder.last_synced_id }}</strong>
+                </template>
+                <template v-else>
+                  <em>未初始化</em>
+                </template>
               </template>
             </span>
-            <el-popconfirm
-              title="清除后下次同步将从最早图片开始全量重扫，用于补齐历史遗漏。"
-              confirm-button-text="清除游标"
-              cancel-button-text="取消"
-              @confirm="handleResetSync"
-            >
-              <template #reference>
-                <el-button size="small" type="warning" plain class="sync-cursor-reset">
-                  <el-icon><RefreshRight /></el-icon> 重置游标
-                </el-button>
-              </template>
-            </el-popconfirm>
+            <div v-if="cursorEditing" class="sync-cursor-actions">
+              <el-button
+                size="small"
+                circle
+                text
+                class="sync-cursor-btn"
+                title="获取本地最新并填入确定"
+                :loading="fetchingLatest"
+                :disabled="!currentEditingFolder.tags || !currentEditingFolder.tags.trim()"
+                @click.stop="handleFetchLocalLatest"
+              >M</el-button>
+              <el-button
+                size="small"
+                circle
+                text
+                class="sync-cursor-btn"
+                title="确认编辑"
+                :disabled="!cursorEditing"
+                @click.stop="handleConfirmEdit"
+              >
+                <el-icon><Check /></el-icon>
+              </el-button>
+              <el-button
+                size="small"
+                circle
+                text
+                class="sync-cursor-btn"
+                title="取消编辑"
+                :disabled="!cursorEditing"
+                @click.stop="handleCancelEdit"
+              >
+                <el-icon><Close /></el-icon>
+              </el-button>
+              <el-button
+                size="small"
+                circle
+                text
+                class="sync-cursor-btn"
+                :type="resetConfirmPending ? 'danger' : 'warning'"
+                :title="resetConfirmTitle"
+                @click.stop="handleClearCursor"
+              >
+                <el-icon><RefreshRight /></el-icon>
+              </el-button>
+            </div>
           </div>
         </el-form-item>
       </el-form>
@@ -262,12 +320,15 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Aim, ArrowLeft, Clock, Delete, Edit, Folder, FolderOpened, RefreshRight, Search, Star, Timer, VideoPlay } from '@element-plus/icons-vue'
-import { triggerFolderSchedule } from '@/api/favorites'
+import { Aim, ArrowLeft, Check, Clock, Close, Delete, Edit, Folder, FolderOpened, RefreshRight, Search, Star, Timer, VideoPlay } from '@element-plus/icons-vue'
+import { previewFolder, triggerFolderSchedule } from '@/api/favorites'
 import { useFavoriteFoldersList } from '@/composables/useFavoriteFoldersList'
+import { useDownloadState } from '@/composables/useDownloadState'
 import FolderTile from './FolderTile.vue'
+
+const { wake: wakeDownloadState } = useDownloadState()
 
 const props = defineProps({
   // 真实收藏夹列表（与 AdvancedQuery 保持兼容：原 prop 名 `folders` 仍可作为 fallback，
@@ -278,7 +339,7 @@ const props = defineProps({
   sourceMode: { type: String, default: 'local' },
 })
 
-const emit = defineEmits(['select', 'longPress', 'create', 'update', 'delete', 'reset-sync', 'mode-change', 'triggered', 'virtual-tile-click', 'virtual-tile-navigate'])
+const emit = defineEmits(['select', 'longPress', 'create', 'update', 'delete', 'reset-sync', 'update-cursor', 'mode-change', 'triggered', 'virtual-tile-click', 'virtual-tile-navigate'])
 
 // 统一 prop 读取：优先 realFolders（新契约），fallback 到 folders（AdvancedQuery 老传法）
 const foldersProp = computed(() => props.realFolders ?? props.folders ?? [])
@@ -317,6 +378,13 @@ function handleVirtualTileClick(tile) {
 
 const mode = ref('list')
 const editingFolder = ref(null)
+// 同步游标输入框草稿（字符串）；未初始化时为空串，placeholder 显示「未初始化」。
+const cursorDraft = ref('')
+const cursorEditing = ref(false)
+const cursorInputRef = ref(null)
+const fetchingLatest = ref(false)
+const resetConfirmPending = ref(false)
+let resetConfirmTimer = null
 
 // 编辑模式：从 foldersProp 派生最新的 folder 对象（按 id 匹配）。
 // 这样父组件刷新 favoriteFolders 后，编辑面板上的 last_synced_id 等字段自动同步，
@@ -325,6 +393,31 @@ const currentEditingFolder = computed(() => {
   if (!editingFolder.value) return null
   return foldersProp.value.find(f => f.id === editingFolder.value.id) || editingFolder.value
 })
+
+const resetConfirmTitle = computed(() => (
+  resetConfirmPending.value
+    ? '再次点击确认：游标清除，将全量重扫获取缺漏图片。'
+    : '游标清除，将全量重扫获取缺漏图片。'
+))
+
+const clearResetConfirm = () => {
+  if (resetConfirmTimer) {
+    clearTimeout(resetConfirmTimer)
+    resetConfirmTimer = null
+  }
+  resetConfirmPending.value = false
+}
+
+// 父组件刷新 folder 后（重置 / 更新游标 / 切换编辑对象）同步输入框草稿并退出编辑。
+watch(
+  () => currentEditingFolder.value,
+  (folder) => {
+    cursorDraft.value = folder?.last_synced_id == null ? '' : String(folder.last_synced_id)
+    cursorEditing.value = false
+    clearResetConfirm()
+  },
+  { immediate: true }
+)
 
 // 通知父组件 mode 变化 (父组件用此隐藏 panel-header 等装饰性头部)
 watch(mode, (newMode) => emit('mode-change', newMode), { immediate: true })
@@ -510,6 +603,8 @@ const handleTrigger = async (folder) => {
   triggeringSet.value.add(folder.id)
   try {
     await triggerFolderSchedule(folder.id)
+    // 立即执行不经过 markQueued：唤醒下载状态轮询，避免右上角入口错过后端新建的任务。
+    wakeDownloadState()
     ElMessage.success(`后台更新中：${folder.name}`)
     emit('triggered', folder)
   } catch (e) {
@@ -570,11 +665,105 @@ const handleDeleteConfirm = () => {
   cancelForm()
 }
 
-const handleResetSync = () => {
-  if (editingFolder.value) {
-    emit('reset-sync', editingFolder.value)
+const sanitizeCursorDraft = () => {
+  cursorDraft.value = String(cursorDraft.value ?? '').replace(/\D+/g, '')
+}
+
+const startCursorEdit = () => {
+  const folder = currentEditingFolder.value
+  if (!folder || mode.value !== 'edit') return
+  if (cursorEditing.value) return
+  clearResetConfirm()
+  cursorDraft.value = folder.last_synced_id == null ? '' : String(folder.last_synced_id)
+  cursorEditing.value = true
+  nextTick(() => cursorInputRef.value?.focus?.())
+}
+
+const handleCancelEdit = () => {
+  const folder = currentEditingFolder.value
+  if (!folder) return
+  cursorEditing.value = false
+  cursorDraft.value = folder.last_synced_id == null ? '' : String(folder.last_synced_id)
+  clearResetConfirm()
+}
+
+const handleConfirmEdit = () => {
+  const folder = currentEditingFolder.value
+  if (!folder) return
+  if (!cursorEditing.value) return
+  const raw = String(cursorDraft.value ?? '').trim()
+  const saved = folder.last_synced_id
+  if (!raw) {
+    if (saved == null) {
+      cursorEditing.value = false
+      return
+    }
+    ElMessage.warning('请输入同步游标数字；如需清除请使用清除按钮')
+    return
+  }
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value < 0) {
+    ElMessage.warning('同步游标需为非负整数')
+    return
+  }
+  cursorEditing.value = false
+  clearResetConfirm()
+  if (saved != null && value === saved) {
+    cursorDraft.value = String(saved)
+    return
+  }
+  emit('update-cursor', { folder, value })
+}
+
+// M：从本地已下载且匹配当前 tags 的图片中取最大 ID，填入并直接确认。
+const handleFetchLocalLatest = async () => {
+  const folder = currentEditingFolder.value
+  if (!folder || fetchingLatest.value) return
+  fetchingLatest.value = true
+  try {
+    const res = await previewFolder(folder.id, { limit: 1, previewOrder: 'desc' })
+    if (currentEditingFolder.value?.id !== folder.id) return
+    const latestId = res?.data?.preview_images?.[0]?.id
+    if (latestId == null) {
+      ElMessage.info('本地暂无匹配的已下载图片')
+      return
+    }
+    cursorDraft.value = String(latestId)
+    cursorEditing.value = false
+    clearResetConfirm()
+    emit('update-cursor', { folder, value: latestId })
+  } catch (error) {
+    ElMessage.error('获取本地最新失败')
+  } finally {
+    fetchingLatest.value = false
   }
 }
+
+// R：两次点击确认清除游标（第二次点击才真正提交）。
+const handleClearCursor = () => {
+  const folder = currentEditingFolder.value
+  if (!folder) return
+  if (!resetConfirmPending.value) {
+    resetConfirmPending.value = true
+    if (resetConfirmTimer) clearTimeout(resetConfirmTimer)
+    resetConfirmTimer = setTimeout(() => {
+      resetConfirmTimer = null
+      resetConfirmPending.value = false
+    }, 3000)
+    return
+  }
+  clearResetConfirm()
+  cursorEditing.value = false
+  cursorDraft.value = ''
+  emit('reset-sync', folder)
+}
+
+onUnmounted(() => {
+  if (resetConfirmTimer) {
+    clearTimeout(resetConfirmTimer)
+    resetConfirmTimer = null
+  }
+})
 
 const handleSubmit = () => {
   if (!form.name.trim()) {
@@ -742,6 +931,14 @@ defineExpose({ openCreate, openEdit, cancelForm })
   color: var(--text-secondary);
 }
 
+.sync-cursor-value.is-editing {
+  cursor: default;
+}
+
+.sync-cursor-value:not(.is-editing) {
+  cursor: pointer;
+}
+
 .sync-cursor-value strong {
   color: var(--el-color-primary);
   font-weight: 600;
@@ -750,6 +947,12 @@ defineExpose({ openCreate, openEdit, cancelForm })
 .sync-cursor-value em {
   color: var(--text-muted, #999);
   font-style: italic;
+}
+
+.sync-cursor-hash {
+  margin: 0 2px 0 4px;
+  color: var(--el-color-primary);
+  font-weight: 600;
 }
 
 /* el-form-item__content 默认是 display:flex，子项会按内容撑开，
@@ -769,11 +972,48 @@ defineExpose({ openCreate, openEdit, cancelForm })
 .sync-cursor-value {
   flex: 1 1 auto;
   min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sync-cursor-input {
+  width: 72px;
+}
+
+.sync-cursor-input :deep(.el-input__wrapper) {
+  padding: 0 6px;
+}
+
+.sync-cursor-input :deep(.el-input__inner) {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-weight: 600;
+  color: var(--el-color-primary);
+  text-align: left;
+}
+
+.sync-cursor-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.sync-cursor-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sync-cursor-btn :deep(.el-icon) {
+  font-size: 12px;
 }
 
 .sync-cursor-reset {
   flex: 0 0 auto;
-  margin-left: auto;
 }
 
 .empty-state {

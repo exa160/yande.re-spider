@@ -269,6 +269,11 @@ let favoritesSaveError = null
  * 合并语义：payload 是**全量快照**，后到的 payload 天然包含前一次的所有改动，
  * 因此只需保留最后一份；真正发请求时读的就是最新快照，不会「先旧后新」倒灌。
  *
+ * 注意：本函数**可能不会发你传入的那份 payload**，而是发「更新的那一份」
+ *（模块级单槽合并 + 串行队列：同批多次调用只保留最后一次快照，真正 PUT 出去
+ * 的是执行时的那一份）。因此调用方无法据此确认「自己传进去的那份已经落库」——
+ * 成功 resolve 只代表「合并后的最新快照已落库」。
+ *
  * @param {Record<string, any>} payload - snake_case 键值对（与后端契约一致）
  * @returns {Promise<void>} 落盘成功后 resolve；失败 reject（原始错误）
  */

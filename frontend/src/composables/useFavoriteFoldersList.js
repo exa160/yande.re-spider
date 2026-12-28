@@ -20,7 +20,7 @@
  *      每次加载生成新 seed，并挂到磁贴 preview_seed，点击进入瀑布流时复用，
  *      保证预览图与瀑布流列表顺序一致
  *    - 「最近下载」磁贴的 preview_images 通过 GET /recent_downloads/preview?limit=N 异步拉取
- *    N 取自 useFavoritesConfig.tileSize（adaptive/small/medium/large → 8/4/6/8），
+ *    N 取自 useFavoritesConfig.tileSize（adaptive/4/6/8 → 8/4/6/8），
  *    与后端 `_preview_count_for_local_count` 契约保持一致。
  *    `fetchPreview=false`（默认，与 FavoritePanel 行为一致）则不请求预览。
  * 4. **防抖与失败容忍**：API 失败时返回空预览图数组，磁贴仍显示，只是没有缩略图。

@@ -1,16 +1,15 @@
-"""测试 GET /favorites/{folder_id}/preview 的 ?random=true 与 ?limit 参数
+"""测试 GET /favorites/{folder_id}/preview 的 ?preview_order 与 ?limit 参数
 
-Spec 8.1 要求覆盖：
-- test_preview_random
-- test_preview_random_limit
-
-API: GET /api/v1/favorites/{folder_id}/preview?limit={N}&random={true|false}
+API: GET /api/v1/favorites/{folder_id}/preview?limit={N}&preview_order={random|asc|desc}
 实现位于 backend/src/api/v1/favorites.py::preview_folder，转发到
-FavoritesService.preview_folder(folder_id, limit, random)。
+FavoritesService.preview_folder(folder_id, limit, preview_order, include_online)。
 
 测试策略：在 FastAPI TestClient + monkeypatch FavoritesService.preview_folder，
-验证 API 路由正确把 query 参数传给 service，service 根据 random 选择
-random 抽样 vs 按当前 sort 排序，limit 控制返回上限。
+验证 API 路由正确把 query 参数传给 service，service 根据 preview_order 选择
+random 抽样 vs 按 ID 排序，limit 控制返回上限。
+
+注意：旧版的 ``?random=true|false`` 已被 ``preview_order`` 取代（``random`` 是
+preview_order 的默认取值），旧 query 参数不再被路由消费。
 """
 import sys
 from pathlib import Path
@@ -48,13 +47,13 @@ def _mk_image(i: int) -> dict:
 
 
 def test_preview_random_default_is_false(client, monkeypatch):
-    """?random 不传 → 默认 False，调用 service 时 random=False"""
+    """?preview_order 不传 → 默认 'random'，调用 service 时 preview_order='random'"""
     captured = {}
 
-    def fake_preview(folder_id, limit, random):
+    def fake_preview(folder_id, limit, preview_order, include_online=False):
         captured["folder_id"] = folder_id
         captured["limit"] = limit
-        captured["random"] = random
+        captured["preview_order"] = preview_order
         return {"total": 100, "preview_images": [_mk_image(0)]}
 
     monkeypatch.setattr(
@@ -71,17 +70,17 @@ def test_preview_random_default_is_false(client, monkeypatch):
     # 校验 service 收到的参数
     assert captured["folder_id"] == 1
     assert captured["limit"] == 6  # API 默认 limit=6
-    assert captured["random"] is False
+    assert captured["preview_order"] == "random"
 
 
 def test_preview_random_true(client, monkeypatch):
-    """?random=true → service 收到 random=True"""
+    """?preview_order=desc → service 收到 preview_order='desc'"""
     captured = {}
 
-    def fake_preview(folder_id, limit, random):
+    def fake_preview(folder_id, limit, preview_order, include_online=False):
         captured["folder_id"] = folder_id
         captured["limit"] = limit
-        captured["random"] = random
+        captured["preview_order"] = preview_order
         # 模拟 random 分支返回完全不同的图片集合
         return {"total": 50, "preview_images": [_mk_image(7), _mk_image(3)]}
 
@@ -90,22 +89,22 @@ def test_preview_random_true(client, monkeypatch):
         staticmethod(fake_preview),
     )
 
-    resp = client.get("/api/v1/favorites/42/preview?random=true")
+    resp = client.get("/api/v1/favorites/42/preview?preview_order=desc")
     assert resp.status_code == 200
     body = resp.json()
     assert body["data"]["total"] == 50
     assert len(body["data"]["preview_images"]) == 2
-    # 关键断言：random 参数原样透传到 service
+    # 关键断言：preview_order 参数原样透传到 service
     assert captured["folder_id"] == 42
-    assert captured["random"] is True
+    assert captured["preview_order"] == "desc"
 
 
 def test_preview_random_false_explicit(client, monkeypatch):
-    """?random=false → service 收到 random=False"""
+    """?preview_order=asc → service 收到 preview_order='asc'"""
     captured = {}
 
-    def fake_preview(folder_id, limit, random):
-        captured["random"] = random
+    def fake_preview(folder_id, limit, preview_order, include_online=False):
+        captured["preview_order"] = preview_order
         return {"total": 100, "preview_images": [_mk_image(0)]}
 
     monkeypatch.setattr(
@@ -113,19 +112,19 @@ def test_preview_random_false_explicit(client, monkeypatch):
         staticmethod(fake_preview),
     )
 
-    resp = client.get("/api/v1/favorites/1/preview?random=false")
+    resp = client.get("/api/v1/favorites/1/preview?preview_order=asc")
     assert resp.status_code == 200
-    assert captured["random"] is False
+    assert captured["preview_order"] == "asc"
 
 
 def test_preview_random_limit_9(client, monkeypatch):
     """?limit=9 → service 收到 limit=9"""
     captured = {}
 
-    def fake_preview(folder_id, limit, random):
+    def fake_preview(folder_id, limit, preview_order, include_online=False):
         captured["folder_id"] = folder_id
         captured["limit"] = limit
-        captured["random"] = random
+        captured["preview_order"] = preview_order
         # 模拟 service 在 random=True 分支返回 9 张（按 limit 截断）
         return {"total": 100, "preview_images": [_mk_image(i) for i in range(9)]}
 
@@ -134,7 +133,7 @@ def test_preview_random_limit_9(client, monkeypatch):
         staticmethod(fake_preview),
     )
 
-    resp = client.get("/api/v1/favorites/7/preview?random=true&limit=9")
+    resp = client.get("/api/v1/favorites/7/preview?preview_order=random&limit=9")
     assert resp.status_code == 200
     body = resp.json()
     assert body["data"]["total"] == 100
@@ -142,14 +141,14 @@ def test_preview_random_limit_9(client, monkeypatch):
     # 关键断言：limit 参数原样透传到 service
     assert captured["folder_id"] == 7
     assert captured["limit"] == 9
-    assert captured["random"] is True
+    assert captured["preview_order"] == "random"
 
 
 def test_preview_random_limit_validation(client, monkeypatch):
     """?limit=200 (>le=50) → API 应拒绝（Query 约束 le=50），返回 422"""
     captured = {}
 
-    def fake_preview(folder_id, limit, random):
+    def fake_preview(folder_id, limit, preview_order, include_online=False):
         captured["called"] = True
         return {"total": 0, "preview_images": []}
 
@@ -158,6 +157,6 @@ def test_preview_random_limit_validation(client, monkeypatch):
         staticmethod(fake_preview),
     )
 
-    resp = client.get("/api/v1/favorites/1/preview?random=true&limit=200")
+    resp = client.get("/api/v1/favorites/1/preview?preview_order=random&limit=200")
     assert resp.status_code == 422
     assert "called" not in captured  # service 不应被调用

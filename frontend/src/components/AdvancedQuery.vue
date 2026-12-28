@@ -62,6 +62,7 @@
                 @update="handleUpdateFolder"
                 @delete="handleDeleteFolder"
                 @reset-sync="handleResetFolderSync"
+                @update-cursor="handleUpdateFolderCursor"
                 @triggered="handleFolderTriggered"
                 @mode-change="handleFavoriteModeChange"
                 @virtual-tile-click="handleVirtualTileClick"
@@ -452,6 +453,18 @@ const handleResetFolderSync = async (folder) => {
     await loadFavoriteFolders()
   } catch (error) {
     ElMessage.error('重置同步游标失败')
+  }
+}
+
+const handleUpdateFolderCursor = async ({ folder, value }) => {
+  if (!folder || value == null) return
+  try {
+    await resetFolderSync(folder.id, value)
+    ElMessage.success(`已更新「${folder.name}」同步游标为 #${value}`)
+  } catch (error) {
+    ElMessage.error('更新同步游标失败')
+  } finally {
+    await loadFavoriteFolders()
   }
 }
 
@@ -893,7 +906,7 @@ const searchPlaceholder = computed(() => {
   if (selectedTags.value.length > 0) {
     return '继续输入标签...'
   }
-  return '输入标签搜索（用空格分隔，+tag包含 -tag排除）'
+  return '输入标签搜索（用空格分隔，-tag排除，*通配）'
 })
 
 // 搜索框 input 事件 —— favorites-folders 一级搜索走 emit 'favorites-filter'
@@ -946,6 +959,12 @@ defineExpose({
   // （普通 clearSelectedFavorite 会 handleSearch()，但返回 folder-list 时不需要再搜一次）
   _clearSelectedFavoriteNoSearch: () => {
     selectedFavorite.value = null
+  },
+  // 设置 includeOnline 并触发搜索 —— 父组件可调用
+  // includeOnline 是 useFavoritesConfig 里的全局 ref（与 Config.vue 共享同一份偏好）
+  setIncludeOnline: (val) => {
+    includeOnline.value = !!val
+    handleSearch()
   },
   selectFavorite,  // 供 Gallery.vue 在 folder-detail 视图调用
 })

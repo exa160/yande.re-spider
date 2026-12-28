@@ -1,10 +1,11 @@
 """验证 /favorites/with-preview 的 tile_size 参数决定预览图数
 
-Spec: tile_size ∈ {adaptive, small, medium, large}
+Spec: tile_size 合法取值 = 'adaptive' | '4' | '6' | '8'
+（与 ``FavoritesConfig.tile_size`` 校验、前端 ``PREVIEW_COUNT_FOR_TILE_SIZE`` 一致）
 - adaptive: 永远返 8（前端按 tile 实际宽度像素裁剪 4/6/8 张显示）
-- small: 固定 4
-- medium: 固定 6
-- large: 固定 8
+- '4' / '6' / '8': 固定返 4 / 6 / 8
+
+兼容旧值：small/medium/large → 4/6/8（历史前端曾发送的取值，后端仍接受）
 
 测试策略：通过 FavoritesService.get_folders_with_preview(..., tile_size=...) 直接验证
 service 层签名与行为。路由层 FastAPI TestClient 验证 tile_size 参数透传与正则校验。
@@ -132,6 +133,19 @@ def test_tile_size_adaptive_always_returns_8():
     assert len(items[0].preview_images) == 8
 
 
+def test_tile_size_numeric_returns_matching_counts():
+    """新契约：tile_size='4'/'6'/'8' → 固定返 4/6/8 张"""
+    _clean()
+    _seed_folder(10, "ts_numeric")
+    _seed_yande_data("tile_test_tag", 10)
+    for tile_size, expected in (("4", 4), ("6", 6), ("8", 8)):
+        with _request_session_ctx():
+            items, _, _ = FavoritesService.get_folders_with_preview(
+                page=1, page_size=20, tile_size=tile_size
+            )
+        assert len(items[0].preview_images) == expected
+
+
 # ---------- API 路由层 ----------
 
 @pytest.fixture
@@ -145,7 +159,14 @@ def test_api_tile_size_param_passthrough(client, monkeypatch):
     """GET /favorites/with-preview?tile_size=large → service 收到 tile_size='large'"""
     captured = {}
 
-    def fake_get_folders_with_preview(page=1, page_size=20, tile_size="adaptive"):
+    def fake_get_folders_with_preview(
+        page=1,
+        page_size=20,
+        tile_size="adaptive",
+        keyword=None,
+        preview_order="random",
+        include_online=False,
+    ):
         captured["page"] = page
         captured["page_size"] = page_size
         captured["tile_size"] = tile_size

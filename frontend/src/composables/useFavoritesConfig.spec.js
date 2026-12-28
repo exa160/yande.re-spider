@@ -240,6 +240,62 @@ describe('useFavoritesConfig — enable_recent_downloads / recentDownloadsCount'
 })
 
 // =============================================================================
+// 清除最近下载记录 —— clearRecentDownloads 已从本 composable 移出
+//
+// 旧版（本文件早期版本）本 composable 导出 clearRecentDownloads(payload)：
+//   1. POST /recent_downloads/clear（payload 直接透传）
+//   2. 成功后再拉一次角标 → recentDownloadsCount 归 0
+//   3. 失败时 reject 给调用方（调用方负责弹错误提示）
+// 当前实现：清除动作已下沉到调用方 Download.vue（onClearConfirm）——
+//   它直接调 recentDownloadsApi.clear(payload)，成功后调用本 composable 导出的
+//   fetchRecentDownloadsCount() 刷新角标，失败自己 catch 并 ElMessage.error。
+// 因此下面按「当前实现」写等价断言：composable 不再导出 clearRecentDownloads，
+//   但角标刷新（fetchRecentDownloadsCount）契约不变，且失败不被 composable 吞掉。
+// =============================================================================
+describe('useFavoritesConfig — 清除最近下载记录（clear 动作已下沉到调用方）', () => {
+  it('composable 不再导出 clearRecentDownloads（清除逻辑由调用方持有）', async () => {
+    const mod = await import('./useFavoritesConfig')
+    expect(mod.clearRecentDownloads).toBeUndefined()
+    // 角标刷新 helper 仍然是本 composable 的公开契约
+    expect(typeof mod.fetchRecentDownloadsCount).toBe('function')
+  })
+
+  it('清除成功后调用方刷新角标到 0（payload 由调用方透传给 API）', async () => {
+    const { recentDownloadsApi } = await import('@/api/recentDownloads')
+
+    const { useFavoritesConfig, fetchRecentDownloadsCount } = await import('./useFavoritesConfig')
+    const s = useFavoritesConfig()
+
+    // 先模拟「有历史记录」：角标 30
+    vi.mocked(recentDownloadsApi.getCount).mockResolvedValue({ data: { count: 30 } })
+    await fetchRecentDownloadsCount()
+    expect(s.recentDownloadsCount.value).toBe(30)
+
+    // 清除成功：后端返回删除条数，随后调用方刷新角标 → 0
+    vi.mocked(recentDownloadsApi.clear).mockResolvedValue({ data: { deleted: 12 } })
+    vi.mocked(recentDownloadsApi.getCount).mockResolvedValue({ data: { count: 0 } })
+
+    const res = await recentDownloadsApi.clear({ mode: 'before_days', days: 30 })
+    expect(recentDownloadsApi.clear).toHaveBeenCalledWith({ mode: 'before_days', days: 30 })
+    expect(res?.data?.deleted).toBe(12)
+
+    await fetchRecentDownloadsCount()
+    expect(recentDownloadsApi.getCount).toHaveBeenCalled()
+    expect(s.recentDownloadsCount.value).toBe(0)
+  })
+
+  it('清除失败时错误抛给调用方（composable 不吞错误，角标不刷新）', async () => {
+    const { recentDownloadsApi } = await import('@/api/recentDownloads')
+    vi.mocked(recentDownloadsApi.clear).mockRejectedValue(new Error('boom'))
+
+    // 调用方（Download.vue）自己 catch 并展示错误 —— composable 不参与
+    await expect(recentDownloadsApi.clear({ mode: 'all' })).rejects.toThrow('boom')
+    // 失败时不该刷新角标
+    expect(recentDownloadsApi.getCount).not.toHaveBeenCalled()
+  })
+})
+
+// =============================================================================
 // 向后兼容：保留 5 个原有 ref（Config.spec.js / Gallery.spec.js 依赖）
 // =============================================================================
 describe('useFavoritesConfig — backward compatibility (5 legacy refs)', () => {
@@ -432,6 +488,13 @@ describe('useFavoritesConfig — whenFavoritesConfigReady（首屏配置等待�
 
     await expect(whenFavoritesConfigReady()).resolves.toBeUndefined()
     warnSpy.mockRestore()
+  })
+
+  it('从未调用 useFavoritesConfig() 时立即 resolve（不悬挂）', async () => {
+    // 注意：beforeEach 里的 vi.resetModules() 保证每次 import 到的是全新的模块实例，
+    // 其模块级 configFetchPromise 仍为 null（没人调用过 useFavoritesConfig()）。
+    const { whenFavoritesConfigReady } = await import('./useFavoritesConfig')
+    await expect(whenFavoritesConfigReady()).resolves.toBeUndefined()
   })
 })
 

@@ -65,7 +65,7 @@ async def list_my_favorites_images(
     page_size: int = Query(20, ge=1, le=100, description="每页数量"),
     tile_size: Optional[str] = Query(
         None,
-        description="tile 尺寸占位（adaptive/small/medium/large）。与 /preview 保持 URL "
+        description="tile 尺寸占位（adaptive/4/6/8，兼容旧值 small/medium/large）。与 /preview 保持 URL "
         "形态一致，方便前端共用 query 参数；本接口不直接消费该值。",
     ),
 ) -> GalleryLoadResponse:
@@ -144,9 +144,9 @@ async def get_my_favorites_preview(
     limit: int = Query(20, ge=1, le=100, description="预览图数量上限"),
     tile_size: str = Query(
         "adaptive",
-        description="tile 尺寸占位：adaptive/small/medium/large。本接口不直接消费该值，"
+        description="tile 尺寸占位：adaptive/4/6/8（兼容旧值 small/medium/large）。本接口不直接消费该值，"
         "仅为与 /favorites/with-preview 的 URL 形态保持一致，方便前端共用 query 参数。",
-        pattern="^(adaptive|small|medium|large)$",
+        pattern="^(adaptive|4|6|8|small|medium|large)$",
     ),
 ) -> BaseResponse[MyFavoritePreviewResponse]:
     """为文件夹展示页提供我的最爱预览图（独立接口，不复用 favorites 的 preview）。

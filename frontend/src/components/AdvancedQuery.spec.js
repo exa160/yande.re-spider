@@ -8,7 +8,8 @@
  *
  * 同时验证：
  *   - lockFavoriteChip=true 时 folder chip 的 X 关闭按钮被替换为锁图标
- *   - defineExpose 暴露 setIncludeOnline(bool) / resetAdvancedPanel()
+ *   - defineExpose 暴露：reset() / resetAdvancedPanel() / _resetAdvancedParamsNoClose()
+ *     / _clearSelectedFavoriteNoSearch() / setIncludeOnline(bool) / selectFavorite(fav)
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -32,6 +33,7 @@ vi.mock('@/api/tagCache', () => ({
 }))
 
 const { tagCacheApi } = await import('@/api/tagCache')
+const { getAllFolders, resetFolderSync } = await import('@/api/favorites')
 
 // 全局桩 — Element Plus 组件统一成最小可用 DOM，避免 happy-dom 报未解析组件
 const elementStubs = {
@@ -83,7 +85,7 @@ const elementStubs = {
 const FavoritePanelStub = {
   name: 'FavoritePanel',
   props: ['folders', 'colorOptions', 'sourceMode'],
-  emits: ['select', 'longPress', 'create', 'update', 'delete', 'reset-sync', 'mode-change', 'virtual-tile-click', 'virtual-tile-navigate'],
+  emits: ['select', 'longPress', 'create', 'update', 'delete', 'reset-sync', 'update-cursor', 'mode-change', 'virtual-tile-click', 'virtual-tile-navigate'],
   template: '<div class="favorite-panel-stub"><slot/></div>',
 }
 
@@ -257,6 +259,28 @@ describe('AdvancedQuery.vue defineExpose', () => {
     // 全清空
     expect(wrapper.vm.selectedFavorite).toBeNull()
   })
+
+  it('暴露 setIncludeOnline(bool) — 写回全局 includeOnline 并触发 search', async () => {
+    const wrapper = factory({ mode: 'favorites-folder-detail', sourceMode: 'favorites' })
+    expect(typeof wrapper.vm.setIncludeOnline).toBe('function')
+
+    // 模拟用户先选中具体收藏夹（folder chip 锁定），再切换 includeOnline
+    wrapper.vm.selectedFavorite = { id: 7, name: 'cat', tags: 'cat' }
+    await wrapper.vm.setIncludeOnline(true)
+    await flushPromises()
+
+    expect(wrapper.vm.includeOnline).toBe(true)
+
+    // 应触发 search（mode=favorites-folder-detail 走 /api/v1/gallery/load with include_online）
+    expect(wrapper.emitted('search')).toBeTruthy()
+    const lastSearch = wrapper.emitted('search').at(-1)[0]
+    expect(lastSearch.params.include_online).toBe(true)
+
+    // 复位全局偏好，避免污染同文件后续用例（includeOnline 是模块级 singleton）
+    await wrapper.vm.setIncludeOnline(false)
+    await flushPromises()
+    expect(wrapper.vm.includeOnline).toBe(false)
+  })
 })
 
 describe('AdvancedQuery.vue virtualFavorite chip（我的最爱 / 随机浏览）', () => {
@@ -407,5 +431,39 @@ describe('AdvancedQuery.vue 标签页本地统计', () => {
     expect(tagCacheApi.getTagsWithStats).toHaveBeenCalledTimes(2)
     expect(tagCacheApi.calculateLocalStats).toHaveBeenCalledTimes(2)
     wrapper.unmount()
+  })
+})
+
+describe('AdvancedQuery.vue 同步游标更新', () => {
+  beforeEach(() => {
+    globalThis.ResizeObserver = vi.fn().mockImplementation(() => ({
+      observe: vi.fn(),
+      disconnect: vi.fn(),
+      unobserve: vi.fn(),
+    }))
+    getAllFolders.mockClear()
+    resetFolderSync.mockClear()
+    getAllFolders.mockResolvedValue({ data: [] })
+    resetFolderSync.mockResolvedValue({ data: {} })
+  })
+
+  it('FavoritePanel 发出 update-cursor → 调 reset-sync 并刷新收藏夹列表', async () => {
+    const wrapper = factory({ mode: 'gallery' })
+    await flushPromises()
+
+    const folderBtn = wrapper.findAll('button').find(b => b.element.title === '收藏夹')
+    await folderBtn.trigger('click')
+    await flushPromises()
+    getAllFolders.mockClear()
+
+    const panelStub = wrapper.findComponent(FavoritePanelStub)
+    await panelStub.vm.$emit('update-cursor', {
+      folder: { id: 5, name: 'fav_folder' },
+      value: 7777,
+    })
+    await flushPromises()
+
+    expect(resetFolderSync).toHaveBeenCalledWith(5, 7777)
+    expect(getAllFolders).toHaveBeenCalledTimes(1)
   })
 })

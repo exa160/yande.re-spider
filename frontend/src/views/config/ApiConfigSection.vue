@@ -33,6 +33,10 @@
       <el-button type="primary" @click="$emit('save')" :loading="saving" size="small">
         保存
       </el-button>
+      <!-- 分段重置：只重置 API 分区（后端按 section 重置），不误伤其它分区 -->
+      <el-button @click="$emit('reset')" size="small">
+        重置
+      </el-button>
     </el-form-item>
   </el-form>
 </template>
@@ -53,7 +57,7 @@ defineProps({
   segmentedDirection: { type: String, default: 'horizontal' },
 })
 
-defineEmits(['save', 'edit-headers'])
+defineEmits(['save', 'edit-headers', 'reset'])
 </script>
 
 <style scoped>

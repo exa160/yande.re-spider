@@ -759,18 +759,26 @@ const handleKeydown = (e) => {
   }
 }
 
-// 打开浮层（visible false→true）：重置详情面板 → 计算图片尺寸 → 拉 tag 类型。
+// 打开浮层（visible false→true）：重置详情面板 → 计算图片尺寸。
 // 对应拆分前 Gallery.handleImageClick 的序列（set currentImage → 重置面板 →
 // 显示 → calculatePreviewSize → loadTagTypes）：拆分后 Gallery 只置两个 prop，
-// 其余在这里自消化。注意与「箭头切图」的区别 —— 原实现切图时不重新拉 tag 类型
-// （loadTagTypes 只挂在打开入口），这里保持一致。
+// 其余在这里自消化。
 watch(
   () => props.visible,
   (visible) => {
     if (!visible) return
     infoPanelExpanded.value = false
     calculatePreviewSize()
-    if (props.currentImage) loadTagTypes(props.currentImage)
+  }
+)
+
+// 浮层打开或左右切图（currentImage 变化）时，按当前图片重新拉 tag 类型。
+// 必须跟随 currentImage：否则 tagTypesMap 会停留在第一张图，新图 tags 查不到配色。
+watch(
+  [() => props.visible, currentImage],
+  ([visible, image]) => {
+    if (!visible || !image) return
+    loadTagTypes(image)
   }
 )
 

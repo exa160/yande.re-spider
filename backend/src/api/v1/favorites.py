@@ -57,8 +57,8 @@ async def get_folders_with_preview(
     page_size: int = Query(20, ge=1, le=100, description="每页数量"),
     tile_size: str = Query(
         "adaptive",
-        description="tile 尺寸：adaptive/small/medium/large",
-        pattern="^(adaptive|small|medium|large)$",
+        description="tile 尺寸：adaptive/4/6/8（4/6/8 = 固定预览图张数；兼容旧值 small/medium/large）",
+        pattern="^(adaptive|4|6|8|small|medium|large)$",
     ),
     keyword: str = Query(
         "",
@@ -76,7 +76,8 @@ async def get_folders_with_preview(
 ) -> FavoriteFoldersWithPreviewResponse:
     """分页获取收藏夹及精简预览图元数据（id/width/height/rating）。
 
-    tile_size: 'adaptive' 按 local_count 分档；'small/medium/large' 固定 4/6/8 张。
+    tile_size: 'adaptive' 统一返 8 张；'4'/'6'/'8' 固定返回对应张数
+    （旧值 'small/medium/large' 等价于 4/6/8，仍兼容）。
     keyword: 模糊搜索关键字（收藏夹名 / tags 任一 token 命中即匹配，OR 关系）。
     preview_order: 预览图排序方式；random 在大数据集上较慢（func.random 全表扫描），
                     desc/asc 走主键索引，毫秒级返回。

@@ -60,6 +60,7 @@
           :segmented-direction="segmentedDirection"
           @save="saveApiConfig"
           @edit-headers="showHeadersDialog = true"
+          @reset="resetConfig('api')"
         />
       </div>
 
@@ -69,6 +70,7 @@
           :config="downloaderConfig"
           :saving="saving"
           @save="saveDownloaderConfig"
+          @reset="resetConfig('downloader')"
         />
       </div>
 
@@ -80,7 +82,7 @@
           :testing="testing"
           @save="saveDatabaseConfig"
           @test-connection="testConnection"
-          @reset="resetConfig"
+          @reset="resetConfig('database')"
         />
       </div>
 
@@ -682,6 +684,14 @@ const loadCacheStats = async () => {
 }
 
 const handleRefreshTags = async () => {
+  // 长按（touch 场景下 touchstart 后未必有 touchend）触发全量更新时，
+  // 点击事件可能随后也触发一次增量更新 → 用长按计时器做互斥保护。
+  if (longPressTimer) {
+    clearTimeout(longPressTimer)
+    longPressTimer = null
+    return
+  }
+
   refreshingTags.value = true
   try {
     const result = await tagCacheApi.refreshTags({ after_id: tagStats.value.max_id || 0 })
@@ -708,7 +718,9 @@ const handleRefreshArtists = async () => {
   } catch (error) {
     ElMessage.error('艺术家更新失败')
   } finally {
-    refreshingTags.value = false
+    // 必须复位 refreshingArtists（不是 refreshingTags）：
+    // refreshingArtists 绑在「更新艺术家」按钮的 :loading 上，不复位会让它永久转圈且 disabled。
+    refreshingArtists.value = false
   }
 }
 
@@ -958,12 +970,30 @@ const testConnection = async () => {
   }
 }
 
-// 重置按钮位于「数据库配置」分区内，作用域应仅限本分区：
-// 旧实现把 api / downloader 分区也一起重置，用户在数据库页点「重置」会误伤无关配置。
-const resetConfig = async () => {
+// 分段重置：后端 /config/reset?section=xxx 是**按段**重置的
+// （支持 api / downloader / database / favorites / tag_cache）。
+// 每个分区各自提供「重置」入口，只重置本分区，避免在某个分区点重置误伤其它分区。
+const RESET_SECTION_LABELS = {
+  api: 'API 配置',
+  downloader: '下载器配置',
+  database: '数据库配置',
+}
+
+const resetConfig = async (section = 'database') => {
+  const label = RESET_SECTION_LABELS[section] || '配置'
   try {
-    await api.post('/config/reset?section=database')
-    ElMessage.success('数据库配置已重置')
+    await ElMessageBox.confirm(
+      `确定要重置${label}吗？该分区的配置将恢复为默认值。`,
+      '确认重置',
+      { type: 'warning', confirmButtonText: '重置', cancelButtonText: '取消' }
+    )
+  } catch {
+    // 用户取消
+    return
+  }
+  try {
+    await api.post(`/config/reset?section=${section}`)
+    ElMessage.success(`${label}已重置`)
     await loadConfig()
   } catch (error) {
     ElMessage.error('重置失败')

@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { ElMessageBox } from 'element-plus'
 import Config from './Config.vue'
+import ApiConfigSection from './config/ApiConfigSection.vue'
+import DownloaderConfigSection from './config/DownloaderConfigSection.vue'
+import DatabaseConfigSection from './config/DatabaseConfigSection.vue'
 
 // localStorage 清空 + module 重置（composable 是 singleton）
 // vi.resetModules() 是异步的，必须 await 才能真正清空 Vite module cache
@@ -959,5 +963,96 @@ describe('Config.vue 标签缓存定时更新', () => {
     expect(texts.some((t) => t.includes('更新艺术家'))).toBe(true)
     expect(texts.some((t) => t.includes('预览图清理'))).toBe(true)
     expect(texts.some((t) => t.includes('更新标签'))).toBe(false)
+  })
+})
+
+// =============================================================================
+// 评审修复回归：
+//   ① handleRefreshArtists 的 finally 复位错变量（refreshingTags）→
+//      「更新艺术家」按钮永久 loading 且 disabled；且会误清「更新标签」的 spinner。
+//   ② 分段重置：api / downloader 分区曾丢失唯一的「重置」入口（只剩 database）。
+// =============================================================================
+describe('Config.vue 评审修复', () => {
+  it('handleRefreshArtists 结束后复位 refreshingArtists，且不误清 refreshingTags', async () => {
+    const wrapper = factory()
+    await flushPromises()
+    const vm = wrapper.vm
+
+    vm.refreshingArtists = true
+    vm.refreshingTags = true
+
+    await vm.handleRefreshArtists()
+    await flushPromises()
+
+    // 「更新艺术家」按钮的 :loading 绑在 refreshingArtists 上 → 必须复位
+    expect(vm.refreshingArtists).toBe(false)
+    // 修复前这里错写 refreshingTags.value = false → 会提前清掉「更新标签」的 spinner
+    expect(vm.refreshingTags).toBe(true)
+  })
+
+  it('resetConfig(section) 只重置对应分区（api / downloader / database）', async () => {
+    const api = (await import('@/api')).default
+    const wrapper = factory()
+    await flushPromises()
+
+    const confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+
+    for (const section of ['api', 'downloader', 'database']) {
+      api.post.mockClear()
+      await wrapper.vm.resetConfig(section)
+      await flushPromises()
+      expect(api.post).toHaveBeenCalledWith(`/config/reset?section=${section}`)
+    }
+
+    confirmSpy.mockRestore()
+  })
+
+  it('用户取消确认 → 不发重置请求', async () => {
+    const api = (await import('@/api')).default
+    const wrapper = factory()
+    await flushPromises()
+
+    const confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValue('cancel')
+    api.post.mockClear()
+
+    await wrapper.vm.resetConfig('api')
+    await flushPromises()
+
+    expect(api.post).not.toHaveBeenCalledWith(expect.stringContaining('/config/reset'))
+    confirmSpy.mockRestore()
+  })
+
+  it('API / 下载器分区各自渲染「重置」按钮，并分别连到自己的 section', async () => {
+    const api = (await import('@/api')).default
+    const wrapper = factory()
+    await flushPromises()
+
+    const confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+
+    // API 分区
+    const apiSection = wrapper.findComponent(ApiConfigSection)
+    expect(apiSection.exists()).toBe(true)
+    api.post.mockClear()
+    apiSection.vm.$emit('reset')
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledWith('/config/reset?section=api')
+
+    // 下载器分区
+    const dlSection = wrapper.findComponent(DownloaderConfigSection)
+    expect(dlSection.exists()).toBe(true)
+    api.post.mockClear()
+    dlSection.vm.$emit('reset')
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledWith('/config/reset?section=downloader')
+
+    // 数据库分区（原有的重置按钮，仍只重置 database）
+    const dbSection = wrapper.findComponent(DatabaseConfigSection)
+    expect(dbSection.exists()).toBe(true)
+    api.post.mockClear()
+    dbSection.vm.$emit('reset')
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledWith('/config/reset?section=database')
+
+    confirmSpy.mockRestore()
   })
 })

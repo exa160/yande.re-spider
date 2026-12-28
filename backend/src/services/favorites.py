@@ -26,13 +26,34 @@ from src.models.response.favorites import (
 
 
 def _preview_count_for_local_count(local_count: int, tile_size: str = "adaptive") -> int:
-    if tile_size == "small":
-        return 4
-    if tile_size == "medium":
-        return 6
-    if tile_size == "large":
+    """根据 tile_size 计算每个收藏夹返回的预览图数量。
+
+    合法取值（新契约，与 ``FavoritesConfig.tile_size`` 校验一致）：
+    ``'adaptive' | '4' | '6' | '8'``。
+
+    - ``'adaptive'``：前端按 tile 宽度像素裁剪，后端统一返 8 张作为上限。
+    - ``'4' | '6' | '8'``：固定返回 4 / 6 / 8 张。
+
+    兼容旧值（历史前端曾发送 ``'small' | 'medium' | 'large'``）：
+    ``'small' -> 4``、``'medium' -> 6``、``'large' -> 8``。
+
+    任何无法识别的取值（含 ``None`` / 空串 / 非法值）统一按 ``'adaptive'``
+    兜底返回 8 张，避免请求参数异常时返回 0 张预览图。
+
+    ``local_count`` 目前不参与分档（``'adaptive'`` 固定返 8），保留参数以兼容调用方签名。
+    """
+    if not tile_size:
+        # 空值（None / ''）兜底：按 adaptive 处理
         return 8
-    # adaptive：前端按 tile 宽度像素裁剪，后端统一返 8 张作为上限
+    normalized = str(tile_size).strip()
+    # 新契约：数字字符串
+    if normalized in ("4", "6", "8"):
+        return int(normalized)
+    # 兼容旧值：small / medium / large
+    legacy_map = {"small": 4, "medium": 6, "large": 8}
+    if normalized in legacy_map:
+        return legacy_map[normalized]
+    # adaptive 及其它未知取值：统一返 8 作为上限
     return 8
 
 
@@ -74,8 +95,8 @@ class FavoritesService:
         Args:
             page: 页码，从 1 开始
             page_size: 每页数量
-            tile_size: 'adaptive' 永远返 8 张（前端按 tile 宽度像素裁剪 4/6/8 张）；
-                        'small/medium/large' 固定 4/6/8 张
+            tile_size: 'adaptive' → 返 8 张作为上限（前端按 tile 宽度像素裁剪显示 4/6/8 张）；
+                        '4'/'6'/'8' → 固定返 4/6/8 张（旧值 small/medium/large 兼容同映射）
             keyword: 关键字过滤，按 folder.name / folder.tags 模糊匹配（不区分大小写）
             preview_order: 预览图顺序。
                 - 'random'（默认）：随机抽样
