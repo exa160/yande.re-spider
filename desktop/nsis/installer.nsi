@@ -18,7 +18,7 @@
 !define APP_NAME "Yande Spider"
 !define APP_EXE "yande-spider.exe"
 !define APP_UNINSTALL "uninstall.exe"
-!define APP_VERSION "1.1.9"
+!define APP_VERSION "1.3.2"
 !define APP_PUBLISHER "exa160"
 !define APP_COPYRIGHT "MITNC-1.1 License"
 !define MUI_ABORTWARNING
