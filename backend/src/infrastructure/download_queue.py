@@ -618,6 +618,11 @@ async def run_download_async(task_id: str):
             return
 
         if not need_download:
+            # 原图已存在（+MD5 匹配）＝ 已下载：down_flag 为 0 时补写一次
+            # 否则收藏夹看不到该图，调度器也会每轮重复入队再被跳过
+            db_updated = bool(yande_data.down_flag) or await _update_image_database(
+                yande_data, True
+            )
             task_store.update_task(
                 task_id,
                 {
@@ -669,6 +674,9 @@ async def _update_image_database(yande_data: YandeData, down_flag: bool) -> bool
 
             if not updated:
                 repo.upsert(yande_data)
+                # upsert 用的是 ORM 对象自身的 down_flag（通常 False），
+                # 这里必须再写一次，否则「已下载」标记会丢
+                repo.update_down_flag(image_id, down_flag)
                 logger.info(f"Image {image_id} inserted via yande_data")
             else:
                 logger.info(f"Image {image_id} down_flag updated")

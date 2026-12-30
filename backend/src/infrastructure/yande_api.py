@@ -92,7 +92,21 @@ class YandeApi:
             resp = self._get(self.post_xml_api, params=query_params)
             root = ET.fromstring(resp.content)
             count_attr = root.get("count")
-            return int(count_attr) if count_attr else 0
+            # 解析不出 count 时必须返回 -1（获取失败），不能返回 0：
+            # 0 会被当成「该标签在线 0 张」写进 favorite_folders.online_count，
+            # 于是前端显示「在线 0」并按 local>=online 误判成「全部图片已下载」，
+            # 而真实远端数量从未被刷新过。
+            if count_attr is None:
+                logger.warning("get count error: response has no count attribute")
+                return -1
+            try:
+                return int(count_attr)
+            except (TypeError, ValueError) as e:
+                logger.warning(f"get count error: invalid count attribute {count_attr!r}: {e}")
+                return -1
+        except ET.ParseError as e:
+            logger.warning(f"get count error: invalid XML response: {e}")
+            return -1
         except requests.RequestException as e:
             logger.warning(f"get count error: {e}")
             return -1
