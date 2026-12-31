@@ -6,13 +6,13 @@ import { readFileSync } from 'fs'
 
 // 编译时从 package.json 读取 version，注入到 bundle
 // Config.vue 等组件用 __APP_VERSION__ 引用，build 后变成字面量字符串
-const packageJson = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf-8'))
+const packageJson = JSON.parse(readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf-8'))
 
 export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@': resolve(__dirname, 'src')
+      '@': resolve(import.meta.dirname, 'src')
     }
   },
   define: {

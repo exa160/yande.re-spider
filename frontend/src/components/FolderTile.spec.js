@@ -12,7 +12,7 @@ beforeEach(() => {
   observerInstances = []
   observedTargets = []
   resizeObserverInstances = []
-  globalThis.IntersectionObserver = vi.fn().mockImplementation((cb) => {
+  globalThis.IntersectionObserver = vi.fn().mockImplementation(function (cb) {
     const instance = {
       cb,
       observe: vi.fn((el) => observedTargets.push(el)),
@@ -21,7 +21,7 @@ beforeEach(() => {
     observerInstances.push(instance)
     return instance
   })
-  globalThis.ResizeObserver = vi.fn().mockImplementation((cb) => {
+  globalThis.ResizeObserver = vi.fn().mockImplementation(function (cb) {
     const instance = {
       cb,
       observe: vi.fn(),

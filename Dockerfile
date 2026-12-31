@@ -1,5 +1,5 @@
 # 阶段一：构建前端资源
-FROM node:20-alpine AS frontend-builder
+FROM node:24-alpine AS frontend-builder
 
 WORKDIR /frontend
 

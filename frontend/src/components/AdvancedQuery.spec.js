@@ -101,11 +101,13 @@ const factory = (props = {}) => mount(AdvancedQuery, {
 
 describe('AdvancedQuery.vue mode 三态', () => {
   beforeEach(() => {
-    globalThis.ResizeObserver = vi.fn().mockImplementation(() => ({
-      observe: vi.fn(),
-      disconnect: vi.fn(),
-      unobserve: vi.fn(),
-    }))
+    globalThis.ResizeObserver = vi.fn().mockImplementation(function () {
+      return {
+        observe: vi.fn(),
+        disconnect: vi.fn(),
+        unobserve: vi.fn(),
+      }
+    })
   })
 
   it('mode=gallery（默认）显示 advanced-panel 触发器（Setting 按钮）', () => {
@@ -176,11 +178,13 @@ describe('AdvancedQuery.vue mode 三态', () => {
 
 describe('AdvancedQuery.vue lockFavoriteChip', () => {
   beforeEach(() => {
-    globalThis.ResizeObserver = vi.fn().mockImplementation(() => ({
-      observe: vi.fn(),
-      disconnect: vi.fn(),
-      unobserve: vi.fn(),
-    }))
+    globalThis.ResizeObserver = vi.fn().mockImplementation(function () {
+      return {
+        observe: vi.fn(),
+        disconnect: vi.fn(),
+        unobserve: vi.fn(),
+      }
+    })
   })
 
   it('lockFavoriteChip=false 时 folder chip 显示 X 关闭按钮', async () => {
@@ -215,11 +219,13 @@ describe('AdvancedQuery.vue lockFavoriteChip', () => {
 
 describe('AdvancedQuery.vue defineExpose', () => {
   beforeEach(() => {
-    globalThis.ResizeObserver = vi.fn().mockImplementation(() => ({
-      observe: vi.fn(),
-      disconnect: vi.fn(),
-      unobserve: vi.fn(),
-    }))
+    globalThis.ResizeObserver = vi.fn().mockImplementation(function () {
+      return {
+        observe: vi.fn(),
+        disconnect: vi.fn(),
+        unobserve: vi.fn(),
+      }
+    })
   })
 
   it('暴露 resetAdvancedPanel() — 重置 queryParams 但保留 selectedFavorite 不动', async () => {
@@ -285,11 +291,13 @@ describe('AdvancedQuery.vue defineExpose', () => {
 
 describe('AdvancedQuery.vue virtualFavorite chip（我的最爱 / 随机浏览）', () => {
   beforeEach(() => {
-    globalThis.ResizeObserver = vi.fn().mockImplementation(() => ({
-      observe: vi.fn(),
-      disconnect: vi.fn(),
-      unobserve: vi.fn(),
-    }))
+    globalThis.ResizeObserver = vi.fn().mockImplementation(function () {
+      return {
+        observe: vi.fn(),
+        disconnect: vi.fn(),
+        unobserve: vi.fn(),
+      }
+    })
   })
 
   it('virtualFavorite=null 时不显示 chip（普通 gallery / favorites-folders 视图）', () => {
@@ -436,11 +444,13 @@ describe('AdvancedQuery.vue 标签页本地统计', () => {
 
 describe('AdvancedQuery.vue 同步游标更新', () => {
   beforeEach(() => {
-    globalThis.ResizeObserver = vi.fn().mockImplementation(() => ({
-      observe: vi.fn(),
-      disconnect: vi.fn(),
-      unobserve: vi.fn(),
-    }))
+    globalThis.ResizeObserver = vi.fn().mockImplementation(function () {
+      return {
+        observe: vi.fn(),
+        disconnect: vi.fn(),
+        unobserve: vi.fn(),
+      }
+    })
     getAllFolders.mockClear()
     resetFolderSync.mockClear()
     getAllFolders.mockResolvedValue({ data: [] })

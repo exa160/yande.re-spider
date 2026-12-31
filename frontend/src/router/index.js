@@ -33,9 +33,8 @@ const router = createRouter({
   }
 })
 
-router.beforeEach((to, from, next) => {
+router.beforeEach((to) => {
   document.title = to.meta.title || 'Yande.re Spider'
-  next()
 })
 
 export default router

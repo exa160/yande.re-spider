@@ -33,7 +33,7 @@ let observedTargets
 beforeEach(() => {
   observerInstances = []
   observedTargets = []
-  globalThis.IntersectionObserver = vi.fn().mockImplementation((cb) => {
+  globalThis.IntersectionObserver = vi.fn().mockImplementation(function (cb) {
     const instance = {
       cb,
       observe: vi.fn((el) => observedTargets.push(el)),

@@ -155,11 +155,13 @@ beforeEach(async () => {
   mockRoute.value.query = {}
   localStorage.clear()
   // Gallery.onMounted 中用 ResizeObserver
-  globalThis.ResizeObserver = vi.fn().mockImplementation(() => ({
-    observe: vi.fn(),
-    disconnect: vi.fn(),
-    unobserve: vi.fn(),
-  }))
+  globalThis.ResizeObserver = vi.fn().mockImplementation(function () {
+    return {
+      observe: vi.fn(),
+      disconnect: vi.fn(),
+      unobserve: vi.fn(),
+    }
+  })
 })
 
 // 把所有非核心组件桩化，便于聚焦状态机本身

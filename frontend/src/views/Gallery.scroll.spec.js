@@ -130,11 +130,13 @@ beforeEach(async () => {
   apiMock.get.mockClear()
   mockRoute.value.query = {}
   localStorage.clear()
-  globalThis.ResizeObserver = vi.fn().mockImplementation(() => ({
-    observe: vi.fn(),
-    disconnect: vi.fn(),
-    unobserve: vi.fn(),
-  }))
+  globalThis.ResizeObserver = vi.fn().mockImplementation(function () {
+    return {
+      observe: vi.fn(),
+      disconnect: vi.fn(),
+      unobserve: vi.fn(),
+    }
+  })
 })
 
 // ---------------------------------------------------------------- 组件桩
