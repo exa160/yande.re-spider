@@ -18,10 +18,11 @@ vi.mock('./index', () => {
 
 import api from './index'
 import * as favoritesApi from './favorites'
-import { setLocalCount, refreshOnlineCount } from './favorites'
+import { setLocalCount, refreshOnlineCount, previewFolder } from './favorites'
 
 beforeEach(() => {
   vi.mocked(api.post).mockClear()
+  vi.mocked(api.get).mockClear()
 })
 
 describe('favorites API — 本地数量写入', () => {
@@ -55,5 +56,16 @@ describe('favorites API — 在线数量刷新', () => {
 describe('favorites API — 已删除的死接口', () => {
   it('updateOnlineCount 不再导出（后端 /online-count 端点已删除）', () => {
     expect(favoritesApi.updateOnlineCount).toBeUndefined()
+  })
+})
+
+describe('favorites API — 预览请求取消信号', () => {
+  it('previewFolder 透传 AbortSignal 给 axios', () => {
+    const controller = new AbortController()
+    previewFolder(7, { limit: 8, previewOrder: 'desc', signal: controller.signal })
+    expect(api.get).toHaveBeenCalledWith(
+      '/favorites/7/preview?limit=8&preview_order=desc',
+      { signal: controller.signal }
+    )
   })
 })

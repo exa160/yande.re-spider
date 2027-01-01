@@ -96,7 +96,7 @@ const props = defineProps({
   previewEpoch: { type: Number, default: 0 },
 })
 
-const emit = defineEmits(['click', 'visible'])
+const emit = defineEmits(['click', 'visible', 'hidden'])
 
 // 预览图 URL：统一走同源 /cache/preview/{id}，与 WaterfallGallery.getPreviewUrl 同源。
 //
@@ -285,12 +285,17 @@ const setupObserver = () => {
 // 预览元数据。必须单独于 cell 观察器（cell 观察器只在已有 preview_images 时才有目标）。
 let visibilityObserver = null
 const isVisible = ref(false)
+// 磁贴进入视口后需稳定停留该时长才上报可见，避免快速滚过时逐页触发预览列表请求
+const VISIBLE_EMIT_DELAY_MS = 150
+let visibleTimer = null
+let announcedVisible = false
 
 const setupVisibilityObserver = () => {
   if (!props.observeVisibility) return
   if (typeof IntersectionObserver === 'undefined') {
     // 无 IntersectionObserver：退化为挂载即视为可见，保证预览与数量仍能加载
     isVisible.value = true
+    announcedVisible = true
     emit('visible', props.folder)
     return
   }
@@ -298,7 +303,26 @@ const setupVisibilityObserver = () => {
     (entries) => {
       entries.forEach((entry) => {
         isVisible.value = entry.isIntersecting
-        if (entry.isIntersecting) emit('visible', props.folder)
+        if (entry.isIntersecting) {
+          if (!announcedVisible && !visibleTimer) {
+            visibleTimer = setTimeout(() => {
+              visibleTimer = null
+              if (isVisible.value) {
+                announcedVisible = true
+                emit('visible', props.folder)
+              }
+            }, VISIBLE_EMIT_DELAY_MS)
+          }
+        } else {
+          if (visibleTimer) {
+            clearTimeout(visibleTimer)
+            visibleTimer = null
+          }
+          if (announcedVisible) {
+            announcedVisible = false
+            emit('hidden', props.folder)
+          }
+        }
       })
     },
     { rootMargin: '200px' }
@@ -308,7 +332,14 @@ const setupVisibilityObserver = () => {
 
 // 预览重置后磁贴可能仍在视口内（observer 不会再回调），按代际重新上报可见
 watch(() => props.previewEpoch, () => {
-  if (isVisible.value) emit('visible', props.folder)
+  if (isVisible.value) {
+    if (visibleTimer) {
+      clearTimeout(visibleTimer)
+      visibleTimer = null
+    }
+    announcedVisible = true
+    emit('visible', props.folder)
+  }
 })
 
 onMounted(() => {
@@ -325,6 +356,10 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  if (visibleTimer) {
+    clearTimeout(visibleTimer)
+    visibleTimer = null
+  }
   observer?.disconnect()
   observer = null
   visibilityObserver?.disconnect()
@@ -334,10 +369,21 @@ onUnmounted(() => {
 })
 
 // 监听 folder 变化，防御性重置内部状态（虽 folder 一般不会变）
-watch(() => props.folder.id, () => {
+watch(() => props.folder.id, async () => {
   loadingQueue.value = []
   srcEnabled.value = new Set()
   visibleIds.value = new Set()
+  if (visibleTimer) {
+    clearTimeout(visibleTimer)
+    visibleTimer = null
+  }
+  announcedVisible = false
+  isVisible.value = false
+  await nextTick()
+  if (props.observeVisibility && visibilityObserver && tileRef.value) {
+    visibilityObserver.unobserve?.(tileRef.value)
+    visibilityObserver.observe(tileRef.value)
+  }
 })
 
 // 虚拟磁贴的 preview_images 是异步到达的（useFavoriteFoldersList 拉 /random_browse/preview

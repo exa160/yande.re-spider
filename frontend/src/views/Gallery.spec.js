@@ -229,13 +229,13 @@ const factory = () => {
         FolderGrid: {
           name: 'FolderGrid',
           props: ['folders', 'loading', 'hasMore', 'isLoadingMore', 'loadError', 'tileSize', 'saveDataMode', 'safeMode', 'previewEpoch'],
-          emits: ['folder-click', 'visible', 'load-more', 'columns-change'],
+          emits: ['folder-click', 'visible', 'hidden', 'load-more', 'columns-change'],
           template: '<div class="folder-grid-stub"><div v-for="f in folders" :key="f.id" :data-folder-id="f.id"><FolderTile :folder="f" :preview-epoch="previewEpoch" /></div></div>',
         },
         FolderTile: {
           name: 'FolderTile',
           props: ['folder', 'tileSize', 'saveDataMode', 'safeMode', 'observeVisibility', 'previewEpoch'],
-          emits: ['click', 'visible'],
+          emits: ['click', 'visible', 'hidden'],
           template: '<div class="folder-tile-stub" @click="$emit(\'click\', { id: 1, name: \'stub_folder\', tags: \'foo\' })">stub_tile</div>',
         },
         DownloadManager: { template: '<div></div>' },
@@ -438,6 +438,7 @@ describe('Gallery.vue 收藏夹模式状态机', () => {
       limit: 8,
       previewOrder: 'random',
       includeOnline: false,
+      signal: expect.any(AbortSignal),
     })
 
     for (const [size, limit] of [['4', 4], ['6', 6], ['adaptive', 8]]) {
@@ -451,6 +452,7 @@ describe('Gallery.vue 收藏夹模式状态机', () => {
         limit,
         previewOrder: 'random',
         includeOnline: false,
+        signal: expect.any(AbortSignal),
       })
       expect(typeof previewFolderMock.mock.lastCall[1].limit).toBe('number')
     }
@@ -3179,6 +3181,7 @@ describe('Gallery.vue 收藏夹列表/预览拆分', () => {
       limit: 8,
       previewOrder: 'random',
       includeOnline: false,
+      signal: expect.any(AbortSignal),
     })
     expect(folders[1].preview_images[0].id).toBe(20)
     expect(folders[1].local_count).toBe(999)
@@ -3213,6 +3216,128 @@ describe('Gallery.vue 收藏夹列表/预览拆分', () => {
     await flushPromises()
 
     expect(previewFolderMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('滚出视口的排队预览请求被丢弃，不占用并发槽', async () => {
+    const folders = mkFolders(4)
+    getAllFoldersMock.mockResolvedValue({ data: folders })
+    const resolvers = []
+    previewFolderMock.mockImplementation(() => new Promise((resolve) => {
+      resolvers.push(() => resolve({ data: { total: 1, preview_images: [] } }))
+    }))
+    const wrapper = factory()
+    await flushPromises()
+    await enterFavorites(wrapper)
+    await flushPromises()
+
+    folders.forEach((f) => wrapper.vm.handleFolderTileVisible(f))
+    await flushPromises()
+    expect(previewFolderMock).toHaveBeenCalledTimes(3)
+
+    wrapper.vm.handleFolderTileHidden(folders[3])
+    resolvers.shift()()
+    await flushPromises()
+
+    expect(previewFolderMock.mock.calls.map((c) => c[0])).not.toContain(4)
+    resolvers.forEach((fn) => fn())
+    await flushPromises()
+  })
+
+  it('滚出视口后重新进入的 folder 会重新请求预览', async () => {
+    const folders = mkFolders(4)
+    getAllFoldersMock.mockResolvedValue({ data: folders })
+    const resolvers = []
+    previewFolderMock.mockImplementation(() => new Promise((resolve) => {
+      resolvers.push(() => resolve({ data: { total: 1, preview_images: [] } }))
+    }))
+    const wrapper = factory()
+    await flushPromises()
+    await enterFavorites(wrapper)
+    await flushPromises()
+
+    folders.forEach((f) => wrapper.vm.handleFolderTileVisible(f))
+    await flushPromises()
+    expect(previewFolderMock).toHaveBeenCalledTimes(3)
+
+    wrapper.vm.handleFolderTileHidden(folders[3])
+    resolvers.shift()()
+    await flushPromises()
+    wrapper.vm.handleFolderTileVisible(folders[3])
+    await flushPromises()
+
+    expect(previewFolderMock).toHaveBeenLastCalledWith(4, {
+      limit: 8,
+      previewOrder: 'random',
+      includeOnline: false,
+      signal: expect.any(AbortSignal),
+    })
+    resolvers.forEach((fn) => fn())
+    await flushPromises()
+  })
+
+  it('列数变化缩短列表时清理已移除 folder 的可见集合，不再为它请求预览', async () => {
+    const folders = mkFolders(60)
+    getAllFoldersMock.mockResolvedValue({ data: folders })
+    const resolvers = []
+    previewFolderMock.mockImplementation(() => new Promise((resolve) => {
+      resolvers.push(() => resolve({ data: { total: 1, preview_images: [] } }))
+    }))
+    const wrapper = factory()
+    await flushPromises()
+    await enterFavorites(wrapper)
+    await flushPromises()
+    await wrapper.vm.loadFolders(2)
+    await flushPromises()
+    expect(wrapper.vm.currentFolders).toHaveLength(24)
+
+    // 占满 3 个并发槽，再让末尾 folder 24 入队
+    wrapper.vm.handleFolderTileVisible(folders[0])
+    wrapper.vm.handleFolderTileVisible(folders[1])
+    wrapper.vm.handleFolderTileVisible(folders[2])
+    wrapper.vm.handleFolderTileVisible(folders[23])
+    await flushPromises()
+    expect(previewFolderMock).toHaveBeenCalledTimes(3)
+
+    // 列数 4 → 3：第 2 页累计条数 24 → 18，folder 19~24 被卸载
+    wrapper.findComponent({ name: 'FolderGrid' }).vm.$emit('columns-change', 3)
+    await flushPromises()
+    expect(wrapper.vm.currentFolders).toHaveLength(18)
+
+    resolvers.shift()()
+    await flushPromises()
+    expect(previewFolderMock.mock.calls.map((c) => c[0])).not.toContain(24)
+    resolvers.forEach((fn) => fn())
+    await flushPromises()
+  })
+
+  it('预览重置会中止旧代际 in-flight 请求，新代际不再等待并发槽', async () => {
+    const folders = mkFolders(4)
+    getAllFoldersMock.mockResolvedValue({ data: folders })
+    const signals = []
+    previewFolderMock.mockImplementation((id, opts) => new Promise((resolve, reject) => {
+      const signal = opts?.signal
+      signals.push(signal)
+      if (signal) {
+        signal.addEventListener('abort', () => reject({ code: 'ABORTED', message: 'aborted' }))
+      }
+    }))
+    const wrapper = factory()
+    await flushPromises()
+    await enterFavorites(wrapper)
+    await flushPromises()
+
+    folders.slice(0, 3).forEach((f) => wrapper.vm.handleFolderTileVisible(f))
+    await flushPromises()
+    expect(previewFolderMock).toHaveBeenCalledTimes(3)
+    expect(signals[0]).toBeTruthy()
+
+    wrapper.vm.resetFolderPreviews()
+    await flushPromises()
+    expect(signals.every((s) => s?.aborted)).toBe(true)
+
+    wrapper.vm.handleFolderTileVisible(folders[0])
+    await flushPromises()
+    expect(previewFolderMock).toHaveBeenCalledTimes(4)
   })
 
   // 每页条数改为「列数 × 3 行」自动推导（不再有「每页收藏夹个数」配置）。
@@ -3284,6 +3409,7 @@ describe('Gallery.vue 收藏夹列表/预览拆分', () => {
       limit: 8,
       previewOrder: 'random',
       includeOnline: false,
+      signal: expect.any(AbortSignal),
     })
     expect(folders[0].preview_images[0].id).toBe(10)
     expect(folders[0].local_count).toBe(999)

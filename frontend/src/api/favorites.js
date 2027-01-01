@@ -28,14 +28,15 @@ export function deleteFolder(folderId) {
 // total 为该 folder 的本地已下载数量（后端仅在过期时重算）
 export function previewFolder(
   folderId,
-  { limit = 6, previewOrder = 'random', includeOnline = false } = {}
+  { limit = 6, previewOrder = 'random', includeOnline = false, signal } = {}
 ) {
   const params = new URLSearchParams({
     limit: String(limit),
     preview_order: previewOrder,
   })
   if (includeOnline) params.set('include_online', 'true')
-  return api.get(`/favorites/${folderId}/preview?${params.toString()}`)
+  const url = `/favorites/${folderId}/preview?${params.toString()}`
+  return signal ? api.get(url, { signal }) : api.get(url)
 }
 
 // 刷新在线数量（打 yande.re XML API 取该 tags 的全站总数）

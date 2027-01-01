@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { MagicStick, StarFilled } from '@element-plus/icons-vue'
 import ShuffleIcon from './ShuffleIcon.vue'
@@ -16,6 +16,7 @@ beforeEach(() => {
     const instance = {
       cb,
       observe: vi.fn((el) => observedTargets.push(el)),
+      unobserve: vi.fn(),
       disconnect: vi.fn(),
     }
     observerInstances.push(instance)
@@ -550,6 +551,14 @@ describe('FolderTile', () => {
 // 视口可见回调：收藏夹一级页的预览元数据（/favorites/{id}/preview）按磁贴可见性懒加载
 // =============================================================================
 describe('FolderTile 视口可见回调', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   const mkBareFolder = (id) => ({
     id,
     name: `folder_${id}`,
@@ -573,10 +582,62 @@ describe('FolderTile 视口可见回调', () => {
     expect(observer).toBeTruthy()
 
     observer.cb([{ isIntersecting: true, target: wrapper.element }])
+    vi.advanceTimersByTime(150)
     await flushPromises()
 
     expect(wrapper.emitted('visible')).toHaveLength(1)
     expect(wrapper.emitted('visible')[0][0]).toMatchObject({ id: 7 })
+  })
+
+  it('进入视口后 150ms 内不 emit visible，满 150ms 才 emit', async () => {
+    const folder = mkBareFolder(12)
+    const wrapper = factory({ folder, observeVisibility: true })
+    await flushPromises()
+
+    const observer = findRootObserver(wrapper)
+    observer.cb([{ isIntersecting: true, target: wrapper.element }])
+    await flushPromises()
+    expect(wrapper.emitted('visible')).toBeUndefined()
+
+    vi.advanceTimersByTime(149)
+    await flushPromises()
+    expect(wrapper.emitted('visible')).toBeUndefined()
+
+    vi.advanceTimersByTime(1)
+    await flushPromises()
+    expect(wrapper.emitted('visible')).toHaveLength(1)
+  })
+
+  it('150ms 内离开视口：不发 visible，也不发 hidden', async () => {
+    const folder = mkBareFolder(13)
+    const wrapper = factory({ folder, observeVisibility: true })
+    await flushPromises()
+
+    const observer = findRootObserver(wrapper)
+    observer.cb([{ isIntersecting: true, target: wrapper.element }])
+    vi.advanceTimersByTime(100)
+    observer.cb([{ isIntersecting: false, target: wrapper.element }])
+    vi.advanceTimersByTime(200)
+    await flushPromises()
+
+    expect(wrapper.emitted('visible')).toBeUndefined()
+    expect(wrapper.emitted('hidden')).toBeUndefined()
+  })
+
+  it('已上报 visible 后离开视口 → emit hidden（携带 folder）', async () => {
+    const folder = mkBareFolder(14)
+    const wrapper = factory({ folder, observeVisibility: true })
+    await flushPromises()
+
+    const observer = findRootObserver(wrapper)
+    observer.cb([{ isIntersecting: true, target: wrapper.element }])
+    vi.advanceTimersByTime(150)
+    await flushPromises()
+    observer.cb([{ isIntersecting: false, target: wrapper.element }])
+    await flushPromises()
+
+    expect(wrapper.emitted('hidden')).toHaveLength(1)
+    expect(wrapper.emitted('hidden')[0][0]).toMatchObject({ id: 14 })
   })
 
   it('observeVisibility=false 时不监听磁贴本身，也不 emit visible', async () => {
@@ -594,6 +655,7 @@ describe('FolderTile 视口可见回调', () => {
 
     const observer = findRootObserver(wrapper)
     observer.cb([{ isIntersecting: true, target: wrapper.element }])
+    vi.advanceTimersByTime(150)
     await flushPromises()
     expect(wrapper.emitted('visible')).toHaveLength(1)
 
@@ -610,6 +672,7 @@ describe('FolderTile 视口可见回调', () => {
 
     const observer = findRootObserver(wrapper)
     observer.cb([{ isIntersecting: true, target: wrapper.element }])
+    vi.advanceTimersByTime(150)
     observer.cb([{ isIntersecting: false, target: wrapper.element }])
     await flushPromises()
     expect(wrapper.emitted('visible')).toHaveLength(1)
@@ -632,5 +695,25 @@ describe('FolderTile 视口可见回调', () => {
     } finally {
       globalThis.IntersectionObserver = originalIO
     }
+  })
+
+  it('folder.id 变化时重置可见性状态并重新观察磁贴', async () => {
+    const wrapper = factory({ folder: mkBareFolder(20), observeVisibility: true })
+    await flushPromises()
+    const observer = findRootObserver(wrapper)
+    observer.cb([{ isIntersecting: true, target: wrapper.element }])
+    vi.advanceTimersByTime(150)
+    await flushPromises()
+    expect(wrapper.emitted('visible')).toHaveLength(1)
+    const observeCountBefore = observer.observe.mock.calls.length
+
+    await wrapper.setProps({ folder: mkBareFolder(21) })
+    await flushPromises()
+
+    expect(observer.observe.mock.calls.length).toBe(observeCountBefore + 1)
+    observer.cb([{ isIntersecting: true, target: wrapper.element }])
+    vi.advanceTimersByTime(150)
+    await flushPromises()
+    expect(wrapper.emitted('visible').at(-1)[0]).toMatchObject({ id: 21 })
   })
 })

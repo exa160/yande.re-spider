@@ -25,6 +25,7 @@
           observe-visibility
           @click="$emit('folder-click', f)"
           @visible="$emit('visible', f)"
+          @hidden="$emit('hidden', f)"
         />
       </div>
     </div>
@@ -92,7 +93,7 @@ const props = defineProps({
   previewEpoch: { type: Number, default: 0 },
 })
 
-const emit = defineEmits(['folder-click', 'visible', 'load-more', 'columns-change'])
+const emit = defineEmits(['folder-click', 'visible', 'hidden', 'load-more', 'columns-change'])
 
 const wrapperRef = ref(null)
 const loadMoreRef = ref(null)

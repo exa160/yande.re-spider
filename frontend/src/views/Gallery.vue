@@ -137,6 +137,7 @@
         :preview-epoch="previewGeneration"
         @folder-click="handleFolderClick"
         @visible="handleFolderTileVisible"
+        @hidden="handleFolderTileHidden"
         @load-more="loadMoreFolders"
         @columns-change="onFolderColumnsChange"
       />
@@ -458,6 +459,8 @@ const PREVIEW_MAX_CONCURRENT = 3
 const previewGeneration = ref(0)
 const previewRequested = new Set()
 const previewQueue = []
+const visibleFolderIds = new Set()
+const previewControllers = new Set()
 let previewActive = 0
 
 // 从 localStorage 读取保存的设置，默认本地模式
@@ -583,6 +586,7 @@ const resliceFolders = () => {
   const { items, end } = sliceFoldersForPage(filtered, folderPage.value)
   currentFolders.value = items
   folderHasMore.value = end < filtered.length
+  pruneVisibleFolders(items)
 }
 
 watch(folderColumnCount, () => {
@@ -595,20 +599,24 @@ const previewLimit = computed(
 
 const resetFolderPreviews = () => {
   previewGeneration.value += 1
+  for (const controller of previewControllers) controller.abort()
+  previewControllers.clear()
   previewQueue.length = 0
   previewRequested.clear()
+  visibleFolderIds.clear()
   for (const folder of allFolders.value || []) {
     folder.preview_images = []
   }
 }
 
-const fetchFolderPreview = async ({ folder, gen }) => {
+const fetchFolderPreview = async ({ folder, gen }, signal) => {
   const startCount = folder.local_count
   try {
     const res = await previewFolder(folder.id, {
       limit: previewLimit.value,
       previewOrder: previewOrder.value,
       includeOnline: includeOnline.value,
+      signal,
     })
     // 切 tab / 改预览配置后迟到的响应直接丢弃
     if (gen !== previewGeneration.value) return
@@ -629,12 +637,38 @@ const fetchFolderPreview = async ({ folder, gen }) => {
   }
 }
 
-const pumpPreviewQueue = () => {
-  while (previewActive < PREVIEW_MAX_CONCURRENT && previewQueue.length) {
+const dropQueuedPreview = (folderId) => {
+  for (let i = previewQueue.length - 1; i >= 0; i--) {
+    const task = previewQueue[i]
+    if (task.gen !== previewGeneration.value) continue
+    if (task.folder.id !== folderId) continue
+    previewQueue.splice(i, 1)
+    previewRequested.delete(`${task.gen}|${folderId}`)
+  }
+}
+
+const takeNextPreviewTask = () => {
+  while (previewQueue.length) {
     const task = previewQueue.shift()
     if (task.gen !== previewGeneration.value) continue
+    if (!visibleFolderIds.has(task.folder.id)) {
+      previewRequested.delete(`${task.gen}|${task.folder.id}`)
+      continue
+    }
+    return task
+  }
+  return null
+}
+
+const pumpPreviewQueue = () => {
+  while (previewActive < PREVIEW_MAX_CONCURRENT) {
+    const task = takeNextPreviewTask()
+    if (!task) break
+    const controller = new AbortController()
+    previewControllers.add(controller)
     previewActive += 1
-    fetchFolderPreview(task).finally(() => {
+    fetchFolderPreview(task, controller.signal).finally(() => {
+      previewControllers.delete(controller)
       previewActive -= 1
       pumpPreviewQueue()
     })
@@ -654,7 +688,27 @@ const enqueueFolderPreview = (folder) => {
 
 // FolderTile 的 @visible：磁贴进入视口附近 → 请求该 folder 的预览元数据
 const handleFolderTileVisible = (folder) => {
+  if (!folder || folder.isVirtual) return
+  visibleFolderIds.add(folder.id)
   enqueueFolderPreview(folder)
+}
+
+// FolderTile 的 @hidden：磁贴滚出视口 → 丢弃尚未开始的排队请求；
+// 已在 in-flight 的请求不取消，继续占用并发槽直到 settle
+const handleFolderTileHidden = (folder) => {
+  if (!folder || folder.isVirtual) return
+  visibleFolderIds.delete(folder.id)
+  dropQueuedPreview(folder.id)
+}
+
+// 列表过滤/切片替换后，清掉已不在当前列表中的可见 folder，避免幽灵请求
+const pruneVisibleFolders = (folders) => {
+  const ids = new Set((folders || []).map((f) => f.id))
+  for (const id of [...visibleFolderIds]) {
+    if (ids.has(id)) continue
+    visibleFolderIds.delete(id)
+    dropQueuedPreview(id)
+  }
 }
 
 const folderListConfigSignature = () =>
@@ -1006,6 +1060,7 @@ const loadFolders = async (page, options = {}) => {
     currentFolders.value = items
     folderHasMore.value = end < filtered.length
     folderPage.value = page
+    pruneVisibleFolders(items)
     // 预览由 FolderTile 进入视口时按需触发（handleFolderTileVisible）
   } catch (e) {
     ElMessage.error('加载收藏夹失败：' + (e?.message || '未知错误'))

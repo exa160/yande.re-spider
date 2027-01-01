@@ -47,7 +47,7 @@ const factory = (props = {}, opts = {}) => {
         FolderTile: {
           name: 'FolderTile',
           props: ['folder'],
-          emits: ['click', 'visible'],
+          emits: ['click', 'visible', 'hidden'],
           template:
             '<div class="folder-tile-stub" :data-folder-id="folder.id" @click="$emit(\'click\', folder)"></div>',
         },
@@ -133,5 +133,12 @@ describe('FolderGrid - 收藏夹一级页磁贴网格', () => {
     await wrapper.find('.folder-tile-stub').trigger('click')
     expect(wrapper.emitted('folder-click')).toBeTruthy()
     expect(wrapper.emitted('folder-click')[0][0]).toMatchObject({ id: 1 })
+  })
+
+  it('FolderTile 发出 hidden → FolderGrid 向上转发', async () => {
+    const folder = mkFolder(1)
+    const wrapper = factory({ folders: [folder] })
+    wrapper.findComponent({ name: 'FolderTile' }).vm.$emit('hidden', folder)
+    expect(wrapper.emitted('hidden')[0][0]).toMatchObject({ id: 1 })
   })
 })
