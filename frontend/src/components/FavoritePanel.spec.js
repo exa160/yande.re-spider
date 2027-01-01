@@ -527,7 +527,7 @@ describe('FavoritePanel.vue 同步游标编辑', () => {
     expect(wrapper.find('.sync-cursor-btn').exists()).toBe(false)
   })
 
-  it('R 需要二次点击才清除，首次点击仅进入确认态并更新文案', async () => {
+  it('R 需要二次点击才清除，首次点击显示跟随鼠标的确认气泡', async () => {
     const wrapper = factory({ realFolders: [baseFolder] })
     await openEdit(wrapper)
 
@@ -535,16 +535,28 @@ describe('FavoritePanel.vue 同步游标编辑', () => {
     const clearBtn = wrapper.findAll('.sync-cursor-btn').at(3)
     expect(clearBtn.attributes('title')).toBe('游标清除，将全量重扫获取缺漏图片。')
 
-    await clearBtn.trigger('click')
+    await clearBtn.trigger('click', { clientX: 200, clientY: 180 })
     await flushPromises()
     expect(wrapper.emitted('reset-sync')).toBeFalsy()
     expect(wrapper.findAll('.sync-cursor-btn').at(3).attributes('title'))
       .toBe('再次点击确认：游标清除，将全量重扫获取缺漏图片。')
+    const hint = document.body.querySelector('.cursor-reset-hint')
+    expect(hint).not.toBeNull()
+    expect(hint.textContent.trim()).toBe('再次点击确认清除')
+    expect(hint.style.left).toBe('200px')
+    expect(hint.style.top).toBe('180px')
+
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 320, clientY: 240 }))
+    await flushPromises()
+    expect(hint.style.left).toBe('320px')
+    expect(hint.style.top).toBe('240px')
 
     await wrapper.findAll('.sync-cursor-btn').at(3).trigger('click')
     await flushPromises()
     expect(wrapper.emitted('reset-sync')).toBeTruthy()
     expect(wrapper.emitted('reset-sync').at(-1)[0]).toMatchObject({ id: 904 })
     expect(wrapper.find('.sync-cursor-btn').exists()).toBe(false)
+    expect(document.body.querySelector('.cursor-reset-hint')).toBeNull()
+    wrapper.unmount()
   })
 })

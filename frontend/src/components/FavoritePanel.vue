@@ -287,7 +287,7 @@
                 class="sync-cursor-btn"
                 :type="resetConfirmPending ? 'danger' : 'warning'"
                 :title="resetConfirmTitle"
-                @click.stop="handleClearCursor"
+                @click.stop="handleClearCursor($event)"
               >
                 <el-icon><RefreshRight /></el-icon>
               </el-button>
@@ -316,6 +316,18 @@
         </el-button>
       </div>
     </div>
+    <Teleport to="body">
+      <div
+        v-if="resetHint.visible"
+        class="cursor-reset-hint"
+        :class="{ 'is-below': resetHint.below }"
+        :style="{ left: `${resetHint.x}px`, top: `${resetHint.y}px` }"
+        role="status"
+        aria-live="polite"
+      >
+        再次点击确认清除
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -384,6 +396,7 @@ const cursorEditing = ref(false)
 const cursorInputRef = ref(null)
 const fetchingLatest = ref(false)
 const resetConfirmPending = ref(false)
+const resetHint = ref({ visible: false, x: 0, y: 0, below: false })
 let resetConfirmTimer = null
 
 // 编辑模式：从 foldersProp 派生最新的 folder 对象（按 id 匹配）。
@@ -400,12 +413,48 @@ const resetConfirmTitle = computed(() => (
     : '游标清除，将全量重扫获取缺漏图片。'
 ))
 
+const updateResetHintPosition = (clientX, clientY) => {
+  const halfWidth = 64
+  const edge = 8
+  const maxX = Math.max(halfWidth + edge, window.innerWidth - halfWidth - edge)
+  resetHint.value.x = Math.min(Math.max(clientX, halfWidth + edge), maxX)
+  resetHint.value.y = clientY
+  resetHint.value.below = clientY < 48
+}
+
+const handleResetHintMouseMove = (event) => {
+  if (!resetHint.value.visible) return
+  updateResetHintPosition(event.clientX, event.clientY)
+}
+
+const hideResetHint = () => {
+  resetHint.value.visible = false
+  window.removeEventListener('mousemove', handleResetHintMouseMove)
+}
+
+const showResetHint = (event) => {
+  const rect = event?.currentTarget?.getBoundingClientRect?.()
+  const hasPointerPosition = typeof event?.clientX === 'number'
+    && typeof event?.clientY === 'number'
+    && (event.clientX !== 0 || event.clientY !== 0)
+  if (hasPointerPosition) {
+    updateResetHintPosition(event.clientX, event.clientY)
+  } else if (rect) {
+    updateResetHintPosition(rect.left + rect.width / 2, rect.top)
+  } else {
+    return
+  }
+  resetHint.value.visible = true
+  window.addEventListener('mousemove', handleResetHintMouseMove, { passive: true })
+}
+
 const clearResetConfirm = () => {
   if (resetConfirmTimer) {
     clearTimeout(resetConfirmTimer)
     resetConfirmTimer = null
   }
   resetConfirmPending.value = false
+  hideResetHint()
 }
 
 // 父组件刷新 folder 后（重置 / 更新游标 / 切换编辑对象）同步输入框草稿并退出编辑。
@@ -740,7 +789,7 @@ const handleFetchLocalLatest = async () => {
 }
 
 // R：两次点击确认清除游标（第二次点击才真正提交）。
-const handleClearCursor = () => {
+const handleClearCursor = (event) => {
   const folder = currentEditingFolder.value
   if (!folder) return
   if (!resetConfirmPending.value) {
@@ -748,8 +797,9 @@ const handleClearCursor = () => {
     if (resetConfirmTimer) clearTimeout(resetConfirmTimer)
     resetConfirmTimer = setTimeout(() => {
       resetConfirmTimer = null
-      resetConfirmPending.value = false
+      clearResetConfirm()
     }, 3000)
+    showResetHint(event)
     return
   }
   clearResetConfirm()
@@ -763,6 +813,7 @@ onUnmounted(() => {
     clearTimeout(resetConfirmTimer)
     resetConfirmTimer = null
   }
+  hideResetHint()
 })
 
 const handleSubmit = () => {
@@ -1014,6 +1065,25 @@ defineExpose({ openCreate, openEdit, cancelForm })
 
 .sync-cursor-reset {
   flex: 0 0 auto;
+}
+
+.cursor-reset-hint {
+  position: fixed;
+  z-index: 3000;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--el-color-danger, #f56c6c);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  transform: translate(-50%, calc(-100% - 12px));
+}
+
+.cursor-reset-hint.is-below {
+  transform: translate(-50%, 12px);
 }
 
 .empty-state {
