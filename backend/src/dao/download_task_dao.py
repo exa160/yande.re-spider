@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 from loguru import logger
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 
 from src.common.constant import TaskStatus
 from src.dao.database import BaseDAO
@@ -259,7 +259,7 @@ class DownloadTaskDao(BaseDAO):
     # yande.re 图源的上传/更新时间，与本地下载无关），因此复用 download_task 的
     # completed_at 作为「最近下载」的唯一时间依据，且本期不改表结构。
     #
-    # 下面 4 个方法共用一组**缺一不可**的筛选条件：
+    # 「最近下载」展示/角标相关方法共用一组**缺一不可**的筛选条件：
     #   1. status == COMPLETED —— 排除 pending/downloading/paused/failed/cancelled，
     #      避免未完成的队列在「最近下载」里露头，也保证清除操作绝不误删在途任务。
     #   2. completed_at IS NOT NULL —— download_queue 在「文件已存在、跳过下载」分支
@@ -268,6 +268,8 @@ class DownloadTaskDao(BaseDAO):
     #   3. GROUP BY image_id + MAX(completed_at) —— 同一张图重复下载会产生多条
     #      completed 记录，去重后每张图只出现一次，取最新完成时间作为排序键，
     #      同时让 COUNT(DISTINCT image_id) 与列表口径严格一致。
+    # 清除相关方法（count/delete）口径不同：completed_at 为 NULL 的 completed
+    # 记录一律视为「超时」，按时间清除与全清都会计入并删除（用户确认）。
     # ============================================================
 
     def list_completed_image_ids(
@@ -390,23 +392,28 @@ class DownloadTaskDao(BaseDAO):
         return self.session.execute(stmt).scalar()
 
     def count_completed_before(self, cutoff: datetime) -> int:
-        """统计 completed_at < cutoff 且 status=COMPLETED 的记录数（清理预览）。
+        """统计超时的 status=COMPLETED 记录数（清理预览）。
 
+        超时口径：completed_at 为 NULL 一律视为超时；非 NULL 时严格早于 cutoff。
         与 ``delete_completed_before`` 的筛选条件严格一致，保证预览数字
         就是实际会删除的条数。
+
+        Args:
+            cutoff: 时间下界（只计严格早于它的记录；NULL 视为超时计入）
         """
         stmt = select(func.count()).select_from(DownloadTask).where(
             DownloadTask.status == TaskStatus.COMPLETED,
-            DownloadTask.completed_at.isnot(None),
-            DownloadTask.completed_at < cutoff,
+            or_(
+                DownloadTask.completed_at.is_(None),
+                DownloadTask.completed_at < cutoff,
+            ),
         )
         return self.session.execute(stmt).scalar() or 0
 
     def count_all_completed(self) -> int:
-        """统计全部可清理的已完成记录数（status=COMPLETED 且 completed_at 非空）。"""
+        """统计全部可清理的已完成记录数（status=COMPLETED，含 completed_at 为 NULL 的）。"""
         stmt = select(func.count()).select_from(DownloadTask).where(
             DownloadTask.status == TaskStatus.COMPLETED,
-            DownloadTask.completed_at.isnot(None),
         )
         return self.session.execute(stmt).scalar() or 0
 
@@ -420,19 +427,23 @@ class DownloadTaskDao(BaseDAO):
         return list(self.session.execute(stmt).scalars().all())
 
     def delete_completed_before(self, cutoff: datetime) -> int:
-        """删除 completed_at < cutoff 且 status=COMPLETED 的记录。返回删除条数。
+        """删除超时的 status=COMPLETED 记录。返回删除条数。
+
+        超时口径：completed_at 为 NULL 一律视为超时；非 NULL 时严格早于 cutoff。
 
         安全红线：只删 status == COMPLETED 的记录。pending/downloading/paused/
         failed/cancelled 一律保留（下载管理页仍能看到历史与在途任务）。
-        completed_at IS NOT NULL 显式带上，与列表口径对齐。
 
         Args:
-            cutoff: 时间下界（只删严格早于它的记录），由 service 层按 days 换算
+            cutoff: 时间下界（只删严格早于它的记录；NULL 视为超时删除），
+                由 service 层按 days 换算
         """
         stmt = delete(DownloadTask).where(
             DownloadTask.status == TaskStatus.COMPLETED,
-            DownloadTask.completed_at.isnot(None),
-            DownloadTask.completed_at < cutoff,
+            or_(
+                DownloadTask.completed_at.is_(None),
+                DownloadTask.completed_at < cutoff,
+            ),
         )
         result = self.session.execute(stmt)
         count = result.rowcount or 0
@@ -441,7 +452,7 @@ class DownloadTaskDao(BaseDAO):
         return count
 
     def delete_all_completed(self) -> int:
-        """删除全部 status=COMPLETED 且 completed_at 非空的记录。返回删除条数。
+        """删除全部 status=COMPLETED 的记录（含 completed_at 为 NULL 的）。返回删除条数。
 
         安全红线（同 delete_completed_before）：绝不删除 pending/downloading/
         paused/failed/cancelled 记录 —— 用户误点「清空」时队列中的任务必须存活。
@@ -452,7 +463,6 @@ class DownloadTaskDao(BaseDAO):
         """
         stmt = delete(DownloadTask).where(
             DownloadTask.status == TaskStatus.COMPLETED,
-            DownloadTask.completed_at.isnot(None),
         )
         result = self.session.execute(stmt)
         count = result.rowcount or 0

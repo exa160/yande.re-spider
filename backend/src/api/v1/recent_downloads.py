@@ -17,7 +17,8 @@
 
 筛选条件（count / preview / 列表三项必须完全一致）：
 1. ``status == 'completed'``   —— 排除 pending/downloading/paused/failed/cancelled
-2. ``completed_at IS NOT NULL`` —— 排除「文件已存在、跳过下载」分支产生的 NULL
+2. ``completed_at IS NOT NULL`` —— 「最近下载」展示口径排除「文件已存在、
+   跳过下载」分支产生的 NULL；清除口径则把 NULL 视为超时一并清除
 3. ``JOIN yande_data AND down_flag=True`` —— 与 ``/gallery/load?sort_by=downloaded_at``
    的本地列表一致；图片记录缺失或 down_flag=0 时不可渲染，不计入角标/预览
 4. ``GROUP BY image_id`` + ``MAX(completed_at)`` —— 重复下载去重，排序键取最新完成时间
@@ -27,7 +28,7 @@
    ``yande_data.down_flag`` 不变（随机浏览 / 本地图库照常可见）。
 2. 清除记录会**同时**清空下载管理页的「已完成」历史（共用同一批数据，已确认接受）。
 3. 重复下载的任务 ``completed_at`` 为 NULL（``download_queue`` 跳过分支未写该字段），
-   该类记录会沉底，不会出现在「最近下载」中（已确认接受）。
+   该类记录不会出现在「最近下载」中，但清除时视为超时会被一并删除（已确认接受）。
 4. 清除**只删任务日志，不删图片文件**。
 
 ==================== 角标口径 ====================
@@ -133,8 +134,8 @@ async def clear_recent_downloads(
     校验与安全红线：
     - ``mode`` 非法值由 pydantic 判 422；
     - ``mode="before_days"`` 但 ``days`` 缺失 → 抛 ``APIException``（PARAM_ERROR）；
-    - 删除条件由 DAO 固定为 ``status == COMPLETED AND completed_at IS NOT NULL``，
-      **绝不**删除 pending/downloading/paused/failed/cancelled 记录
+    - 删除条件由 DAO 固定为 ``status == COMPLETED``；completed_at 为 NULL 的
+      记录视为超时一并删除，**绝不**删除 pending/downloading/paused/failed/cancelled 记录
       （设计文档 §2.4 安全红线）。
 
     注意：DAO 是同步 DB 调用，必须 ``await asyncio.to_thread(...)`` 包装，

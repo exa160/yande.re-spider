@@ -488,12 +488,13 @@ class DownloadService:
 
         Args:
             days: None → 清空全部 completed 记录；
-                  N（≥1）→ 只清除 ``completed_at < now - N days`` 的记录。
+                  N（≥1）→ 清除 ``completed_at < now - N days`` 的记录，
+                  completed_at 为 NULL 的一律视为超时一并清除。
 
         Returns:
             删除的记录条数（0 表示无匹配）。
 
-        安全红线：DAO 内部固定带 ``status == COMPLETED AND completed_at IS NOT NULL``，
+        安全红线：DAO 内部固定带 ``status == COMPLETED``，
         pending/downloading/paused/failed/cancelled 绝不会被删除。
         """
         from src.dao.download_task_dao import DownloadTaskDao
@@ -518,7 +519,7 @@ class DownloadService:
             }
 
         计数口径与 ``delete_completed_records`` 完全一致
-        （status=COMPLETED + completed_at 非空），保证预览数字即实际删除数。
+        （status=COMPLETED；completed_at 为 NULL 视为超时），保证预览数字即实际删除数。
         """
         from src.dao.download_task_dao import DownloadTaskDao
 

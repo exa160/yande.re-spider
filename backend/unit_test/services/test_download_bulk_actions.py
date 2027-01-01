@@ -54,16 +54,16 @@ def test_clear_preview_counts_match_delete_scope(factory):
     _add(factory, "c10", TaskStatus.COMPLETED, completed_days_ago=10)
     _add(factory, "c40", TaskStatus.COMPLETED, completed_days_ago=40)
     _add(factory, "c100", TaskStatus.COMPLETED, completed_days_ago=100)
-    # 以下两类都不可清理，必须被排除
+    # failed 不可清理必须排除；completed_at 为 NULL 的 completed 视为超时，计入清理范围
     _add(factory, "failed-old", TaskStatus.FAILED, completed_days_ago=100)
     _add(factory, "no-completed-at", TaskStatus.COMPLETED, completed_days_ago=None)
 
     preview = DownloadService.get_clear_preview()
 
-    assert preview["all"] == 4
-    assert preview["before_days"]["7"] == 3    # 10/40/100 天前
-    assert preview["before_days"]["30"] == 2   # 40/100 天前
-    assert preview["before_days"]["90"] == 1   # 100 天前
+    assert preview["all"] == 5
+    assert preview["before_days"]["7"] == 4    # 10/40/100 天前 + NULL（超时）
+    assert preview["before_days"]["30"] == 3   # 40/100 天前 + NULL（超时）
+    assert preview["before_days"]["90"] == 2   # 100 天前 + NULL（超时）
 
 
 def test_retry_all_failed_summarizes_started_and_skipped(factory, monkeypatch):

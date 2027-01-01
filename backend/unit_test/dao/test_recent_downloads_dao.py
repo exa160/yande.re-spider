@@ -4,10 +4,13 @@
 ``delete_completed_before`` / ``delete_all_completed`` **绝不**删除
 pending / downloading / paused / failed / cancelled 记录。
 
-三个筛选条件（缺一不可）各自的测试断言：
+展示/角标口径的三个筛选条件（缺一不可）：
 1. ``status == COMPLETED``        → 非 completed 记录一律不出现（列表/计数/删除）
-2. ``completed_at IS NOT NULL``  → 「文件已存在跳过下载」分支产生的 NULL 被排除
+2. ``completed_at IS NOT NULL``  → 「文件已存在跳过下载」分支产生的 NULL 被展示口径排除
 3. ``GROUP BY image_id`` + MAX   → 重复下载去重，排序键取最新完成时间
+
+清除口径（count/delete）：completed_at 为 NULL 的 completed 记录视为「超时」，
+按时间清除与全清都会计入并删除。
 
 DB 约定：in-memory SQLite + 显式传入 session（``DownloadTaskDao(session)``），
 与 test_my_favorite_dao.py 同款，避免触达真实 sqlite 文件。
@@ -68,7 +71,7 @@ def seeded(session):
     | 1 | completed @ now-1d           | 命中（最新） |
     | 2 | completed @ now-10d          | 命中（最旧） |
     | 3 | completed @ now-5d + now-2d  | 命中 1 条，MAX=now-2d（去重） |
-    | 4 | completed @ NULL             | 排除（跳过下载分支） |
+    | 4 | completed @ NULL             | 展示排除；清除视为超时删除 |
     | 5 | failed @ now-3d              | 排除（非 completed） |
     | 6 | pending / downloading / paused / cancelled | 全部排除 |
     | 7 | completed @ now-40d         | 命中（用于 days 清除测试） |
@@ -169,9 +172,9 @@ def test_delete_all_completed_never_deletes_non_completed(dao, seeded):
     失败模式：任一非 completed 的 task_id 从库里消失即回归。
     """
     deleted = dao.delete_all_completed()
-    # 注意口径：rowcount 统计的是**任务记录条数**（t3a/t3b 是 image 3 的两条重复任务），
-    # 不是去重图片数；去重图片数是 4。
-    assert deleted == 5, f"应删 5 条 completed 任务记录，实际 {deleted}"
+    # 注意口径：rowcount 统计的是**任务记录条数**（t3a/t3b 是 image 3 的两条重复任务，
+    # t4 是 completed_at 为 NULL 的超时记录），不是去重图片数。
+    assert deleted == 6, f"应删 6 条 completed 任务记录，实际 {deleted}"
 
     remaining = {r.task_id: r for r in seeded.query(DownloadTask).all()}
     for task_id in ("t6a", "t6b", "t6c", "t6d"):
@@ -189,11 +192,11 @@ def test_delete_all_completed_never_deletes_non_completed(dao, seeded):
     assert remaining["t5"].status == TaskStatus.FAILED
 
 
-def test_delete_all_completed_keeps_completed_with_null(dao, seeded):
-    """completed_at 为 NULL 的 completed 记录**保留**（与列表口径对齐，设计 §3.1）。"""
+def test_delete_all_completed_deletes_completed_with_null(dao, seeded):
+    """completed_at 为 NULL 的 completed 记录视为超时，全清时一并删除。"""
     dao.delete_all_completed()
     remaining = {r.task_id for r in seeded.query(DownloadTask).all()}
-    assert "t4" in remaining, "completed_at 为 NULL 的记录不在删除范围内"
+    assert "t4" not in remaining, "completed_at 为 NULL 的记录应视为超时被删除"
     assert dao.count_completed_distinct_images() == 0
 
 
@@ -208,9 +211,9 @@ def test_delete_all_completed_returns_zero_when_nothing(dao, session):
 
 
 def test_delete_completed_before_only_deletes_older(dao, seeded):
-    """只删 completed_at < cutoff 的记录。"""
+    """删 completed_at < cutoff 的记录 + completed_at 为 NULL 的超时记录。"""
     deleted = dao.delete_completed_before(NOW - timedelta(days=30))
-    assert deleted == 1, f"应只删 image 7（now-40d），实际 {deleted}"
+    assert deleted == 2, f"应删 image 7（now-40d）+ NULL 超时记录 t4，实际 {deleted}"
     ids = [r[0] for r in dao.list_completed_image_ids(page=1, page_size=20)]
     assert 7 not in ids and set(ids) == {1, 3, 2}
 
@@ -224,14 +227,23 @@ def test_delete_completed_before_never_deletes_non_completed(dao, seeded):
     remaining = {r.task_id for r in seeded.query(DownloadTask).all()}
     for task_id in ("t5", "t6a", "t6b", "t6c", "t6d"):
         assert task_id in remaining, f"非 completed 记录 {task_id} 被误删！"
-    # completed 里只有 completed_at 为 NULL 的 t4 因 IS NOT NULL 条件而幸存
-    assert remaining == {"t4", "t5", "t6a", "t6b", "t6c", "t6d"}
+    # completed 记录（含 completed_at 为 NULL 的超时记录 t4）全部被清除
+    assert remaining == {"t5", "t6a", "t6b", "t6c", "t6d"}
 
 
-def test_delete_completed_before_returns_zero_when_none_match(dao, seeded):
-    """cutoff 早于全部记录时返回 0。"""
-    assert dao.delete_completed_before(NOW - timedelta(days=365)) == 0
+def test_delete_completed_before_deletes_only_null_when_no_old_records(dao, seeded):
+    """cutoff 早于全部时间记录时，只删除 completed_at 为 NULL 的超时记录。"""
+    assert dao.delete_completed_before(NOW - timedelta(days=365)) == 1
     assert dao.count_completed_distinct_images() == 4
+
+
+def test_delete_completed_before_treats_null_as_timeout(dao, session):
+    """cutoff 早于所有时间记录时，只有 completed_at 为 NULL 的记录被删。"""
+    _add(session, "future", 1, TaskStatus.COMPLETED, NOW + timedelta(days=1))
+    _add(session, "null", 2, TaskStatus.COMPLETED, None)
+    session.commit()
+    assert dao.delete_completed_before(NOW - timedelta(days=365)) == 1
+    assert {r.task_id for r in session.query(DownloadTask).all()} == {"future"}
 
 
 # ============================================================

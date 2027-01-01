@@ -88,7 +88,7 @@ def seeded(in_memory_session):
     |-------|------|------|
     | 1 | completed @ now-1d     | 近期，days=30 保留 |
     | 2 | completed @ now-60d    | 过期，days=30 清除 |
-    | 3 | completed @ NULL       | 跳过下载分支，任何模式都保留 |
+    | 3 | completed @ NULL       | 跳过下载分支，视为超时，任何模式都清除 |
     | 4 | failed @ now          | 非 completed，任何模式都保留 |
     | 5 | pending / downloading / paused / cancelled | 非 completed，保留 |
     """
@@ -117,10 +117,10 @@ def _task_ids(sess) -> set:
 
 
 def test_delete_all_records_removes_completed_only(seeded):
-    """days=None 全清：只删 completed 且 completed_at 非空的记录。"""
+    """days=None 全清：删除全部 completed 记录（含 completed_at 为 NULL 的）。"""
     deleted = DownloadService.delete_completed_records()
-    assert deleted == 2, f"应删 2 条 completed 记录，实际 {deleted}"
-    assert _task_ids(seeded) == {"t3", "t4", "t5a", "t5b", "t5c", "t5d"}
+    assert deleted == 3, f"应删 3 条 completed 记录，实际 {deleted}"
+    assert _task_ids(seeded) == {"t4", "t5a", "t5b", "t5c", "t5d"}
 
 
 def test_delete_all_records_never_deletes_non_completed(seeded):
@@ -128,7 +128,6 @@ def test_delete_all_records_never_deletes_non_completed(seeded):
     DownloadService.delete_completed_records()
     remaining = {r.task_id: r.status for r in seeded.query(DownloadTask).all()}
     assert remaining == {
-        "t3": TaskStatus.COMPLETED,  # completed_at 为 NULL，不在删除范围
         "t4": TaskStatus.FAILED,
         "t5a": TaskStatus.PENDING,
         "t5b": TaskStatus.DOWNLOADING,
@@ -149,10 +148,10 @@ def test_delete_all_records_is_idempotent(seeded):
 
 
 def test_delete_before_days_30_removes_old_only(seeded):
-    """days=30：只清 now-60d 那条，now-1d 保留。"""
+    """days=30：清 now-60d 那条 + completed_at 为 NULL 的那条（视为超时），now-1d 保留。"""
     deleted = DownloadService.delete_completed_records(days=30)
-    assert deleted == 1, f"应只删 1 条过期记录，实际 {deleted}"
-    assert _task_ids(seeded) == {"t1", "t3", "t4", "t5a", "t5b", "t5c", "t5d"}
+    assert deleted == 2, f"应删 2 条超时记录，实际 {deleted}"
+    assert _task_ids(seeded) == {"t1", "t4", "t5a", "t5b", "t5c", "t5d"}
 
 
 def test_delete_before_days_never_deletes_non_completed(seeded):
@@ -176,13 +175,13 @@ def test_delete_before_days_never_deletes_non_completed(seeded):
 
 
 def test_delete_before_days_zero_clears_everything_before_now(seeded):
-    """days=0 时 cutoff=now，清掉 now 之前的全部 completed 记录（语义等同全清）。
+    """days=0 时 cutoff=now，清掉 now 之前的全部 completed 记录 + NULL（语义等同全清）。
 
     API 层用 ``Field(ge=1)`` 拦掉 days=0，这里只锁定 service 的 cutoff 换算语义。
     """
     deleted = DownloadService.delete_completed_records(days=0)
-    assert deleted == 2, f"应删 2 条 completed 记录，实际 {deleted}"
-    assert _task_ids(seeded) == {"t3", "t4", "t5a", "t5b", "t5c", "t5d"}
+    assert deleted == 3, f"应删 3 条 completed 记录，实际 {deleted}"
+    assert _task_ids(seeded) == {"t4", "t5a", "t5b", "t5c", "t5d"}
 
 
 def test_delete_before_days_keeps_count_consistent(seeded):
