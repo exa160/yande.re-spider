@@ -821,10 +821,10 @@ describe('Gallery.vue waterfallSourceMode (favorites 内浏览加载策略)', ()
     expect(wrapper.vm.waterfallSourceMode).toBe('local')
   })
 
-  it('favorites-folder-detail + includeOnline=true → waterfallSourceMode="local"（远端由 fallback 链兜底）', async () => {
+  it('favorites-folder-detail + includeOnline=true → waterfallSourceMode="online"（允许 local→fetch 兜底）', async () => {
     const wrapper = factory()
     await enterFolderDetail(wrapper, true)
-    expect(wrapper.vm.waterfallSourceMode).toBe('local')
+    expect(wrapper.vm.waterfallSourceMode).toBe('online')
   })
 
   it('favorites-folders（文件夹列表）视图 → waterfallSourceMode="favorites"', async () => {

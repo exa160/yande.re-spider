@@ -15,7 +15,10 @@ from src.dao.seeded_order import seeded_order_expr
 from src.models.database.yande import YandeData
 
 
-_LIKE_ESCAPE = "\\"
+# 用 `!` 而不是反斜杠作为 LIKE 转义符：MariaDB Connector/Python 解析 `?` 占位符时
+# 会被 SQL 里的 `ESCAPE '\\'` 字面量干扰，把 5 个 `?` 误数成 2 个而直接报
+# ProgrammingError（收藏夹预览等所有标签过滤查询都受影响）。
+_LIKE_ESCAPE = "!"
 
 
 def _to_like_pattern(token: str) -> str:
@@ -109,11 +112,12 @@ class YandeDataRepository(BaseDAO):
                     YandeData.tags.like(f"% {pattern}", escape=_LIKE_ESCAPE),
                 )
             else:
+                escaped = _to_like_pattern(token)
                 cond = or_(
                     YandeData.tags == token,
-                    YandeData.tags.like(f"{token} %", escape=_LIKE_ESCAPE),
-                    YandeData.tags.like(f"% {token}", escape=_LIKE_ESCAPE),
-                    YandeData.tags.like(f"% {token} %", escape=_LIKE_ESCAPE),
+                    YandeData.tags.like(f"{escaped} %", escape=_LIKE_ESCAPE),
+                    YandeData.tags.like(f"% {escaped}", escape=_LIKE_ESCAPE),
+                    YandeData.tags.like(f"% {escaped} %", escape=_LIKE_ESCAPE),
                 )
 
             filters.append(~cond if negated else cond)

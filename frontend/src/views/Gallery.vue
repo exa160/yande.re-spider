@@ -740,9 +740,10 @@ const modeProp = computed(() => {
 const LOCAL_BACKED_SOURCES = new Set(['random', 'recent-downloads'])
 
 // WaterfallGallery 实际加载策略 sourceMode
-//   - favorites-folder-detail → 'local'
-//     本地模式：<img> 直连 /cache/preview/local/{id}（缓存命中或本地原图生成），
-//     本地阶段失败即占位/重试，不触发远端下载，无需按 includeOnline 分流。
+//   - favorites-folder-detail → includeOnline ? 'online' : 'local'
+//     本地模式（不含在线）：<img> 直连 /cache/preview/local/{id}，失败即占位/重试；
+//     含在线时列表会混入未下载图，必须走在线模式（/local 失败后切 /fetch 兜底），
+//     否则在线图只会 404 后停在失败占位。
 //   - random / recent-downloads → 'local'（同上一条理由）
 //     这两个虚拟视图的数据源本就是本地已下载图；此前被原样透传导致走在线
 //     /fetch 路径，preview 缓存一冷就必然联网重下图（originals/ 里明明有）。
@@ -753,7 +754,7 @@ const LOCAL_BACKED_SOURCES = new Set(['random', 'recent-downloads'])
 //     确实可能混入未下载图，在线模式的 local → fetch 兜底正好兼容混合场景。
 const waterfallSourceMode = computed(() => {
   if (querySource.value === 'favorites' && favoritesView.value === 'folder-detail') {
-    return 'local'
+    return includeOnline.value ? 'online' : 'local'
   }
   if (LOCAL_BACKED_SOURCES.has(querySource.value)) {
     return 'local'
