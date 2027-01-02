@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import Config from './Config.vue'
 import ApiConfigSection from './config/ApiConfigSection.vue'
 import DownloaderConfigSection from './config/DownloaderConfigSection.vue'
@@ -31,6 +31,15 @@ vi.mock('@/api', () => ({
         yande_api: { retry: 3, timeout: 30, proxy_enable: null, proxies: { http: '' }, headers: {} },
         downloader: { thread_num: 4, max_concurrent_tasks: 3, chunk_size: 10240, split_size: 209715200, retry_times: 3 },
         database: { enable: false, host: 'localhost', port: 3306, user: 'root', password: '', schema_name: 'Pictures' },
+        dlna: {
+          enabled: false,
+          device_name: 'Yande.re Gallery',
+          port: 8200,
+          advertise_ip: '',
+          rating_mode: ['s'],
+          media_source: 'auto',
+          max_items_per_container: 200,
+        },
       },
     }),
     put: vi.fn().mockResolvedValue({ data: {} }),
@@ -78,7 +87,10 @@ const factory = (Comp = Config) =>
           props: ['label', 'value'],
           template: '<button class="radio-button-stub" :data-label="String(label ?? value)"><slot/></button>',
         },
-        'el-button': { template: '<button><slot/></button>' },
+        'el-button': {
+          props: ['disabled'],
+          template: '<button :disabled="disabled || undefined"><slot/></button>',
+        },
         'el-input': {
           props: ['modelValue'],
           emits: ['update:modelValue'],
@@ -100,12 +112,40 @@ const factory = (Comp = Config) =>
         },
         'el-checkbox-group': {
           name: 'ElCheckboxGroup',
+          props: ['modelValue'],
           emits: ['update:modelValue', 'change'],
+          provide() {
+            return { checkboxGroup: this }
+          },
           template: '<div class="checkbox-group-stub"><slot/></div>',
         },
         'el-checkbox': {
+          name: 'ElCheckbox',
           props: ['value', 'label'],
-          template: '<span class="checkbox-stub" :data-value="String(value ?? label)"><slot/></span>',
+          inject: { group: { from: 'checkboxGroup', default: null } },
+          emits: ['update:modelValue', 'change'],
+          computed: {
+            checked() {
+              const cur = this.group ? this.group.modelValue : this.modelValue
+              return Array.isArray(cur) ? cur.includes(this.value) : !!cur
+            },
+          },
+          methods: {
+            toggle() {
+              const value = this.value
+              if (this.group) {
+                const cur = Array.isArray(this.group.modelValue) ? this.group.modelValue : []
+                const next = cur.includes(value)
+                  ? cur.filter((item) => item !== value)
+                  : [...cur, value]
+                this.group.$emit('update:modelValue', next)
+                this.group.$emit('change', next)
+              } else {
+                this.$emit('update:modelValue', !this.modelValue)
+              }
+            },
+          },
+          template: '<label class="checkbox-stub" :data-value="String(value ?? label)" :data-checked="String(checked)"><input type="checkbox" class="checkbox-input-stub" :checked="checked" @change="toggle"><slot /></label>',
         },
         'el-divider': { template: '<hr class="divider-stub" />' },
         'el-alert': { template: '<div><slot/></div>' },
@@ -800,19 +840,19 @@ describe('Config.vue 标签缓存定时更新', () => {
     const { wrapper } = await openAdvanced(dailyResp)
 
     // 默认「每天」：没有星期选择器
-    expect(wrapper.find('.checkbox-group-stub').exists()).toBe(false)
+    expect(wrapper.find('.advanced-section .checkbox-group-stub').exists()).toBe(false)
 
     wrapper.vm.tagCacheForm.freq = 'weekly'
     await wrapper.find('.tag-cache-fields .radio-group-stub').trigger('change')
-    expect(wrapper.find('.checkbox-group-stub').exists()).toBe(true)
+    expect(wrapper.find('.advanced-section .checkbox-group-stub').exists()).toBe(true)
     // 一…日 七个
-    expect(wrapper.findAll('.checkbox-stub').length).toBe(7)
+    expect(wrapper.findAll('.advanced-section .checkbox-stub').length).toBe(7)
     // 无星期的默认 cron 被切成了周一
     expect(wrapper.vm.tagCacheForm.refreshCron).toBe('30 5 * * 1')
 
     wrapper.vm.tagCacheForm.freq = 'daily'
     await wrapper.find('.tag-cache-fields .radio-group-stub').trigger('change')
-    expect(wrapper.find('.checkbox-group-stub').exists()).toBe(false)
+    expect(wrapper.find('.advanced-section .checkbox-group-stub').exists()).toBe(false)
     expect(wrapper.vm.tagCacheForm.refreshCron).toBe('30 5 * * *')
   })
 
@@ -1053,6 +1093,210 @@ describe('Config.vue 评审修复', () => {
     await flushPromises()
     expect(api.post).toHaveBeenCalledWith('/config/reset?section=database')
 
+    confirmSpy.mockRestore()
+  })
+})
+
+// =============================================================================
+// Task 9：DLNA 配置分区（GET/PUT /config/dlna + reset section=dlna）
+// =============================================================================
+describe('Config.vue DLNA 配置分区', () => {
+  const BASE_CONFIG = {
+    yande_api: { retry: 3, timeout: 30, proxy_enable: null, proxies: { http: '' }, headers: {} },
+    downloader: { thread_num: 4, max_concurrent_tasks: 3, chunk_size: 10240, split_size: 209715200, retry_times: 3 },
+    database: { enable: false, host: 'localhost', port: 3306, user: 'root', password: '', schema_name: 'Pictures' },
+  }
+
+  const DEFAULT_DLNA = {
+    enabled: false,
+    device_name: 'Yande.re Gallery',
+    port: 8200,
+    advertise_ip: '',
+    rating_mode: ['s'],
+    media_source: 'auto',
+    max_items_per_container: 200,
+  }
+
+  // 用自定义 /config 响应挂载，避免依赖默认 mock 的 dlna 值
+  const mountWithConfig = async (dlna) => {
+    const api = (await import('@/api')).default
+    const restore = withApiGet(api, (url) => {
+      if (url === '/config') {
+        const data = { ...BASE_CONFIG }
+        if (dlna !== undefined) data.dlna = dlna
+        return Promise.resolve({ data })
+      }
+      return Promise.resolve({ data: {} })
+    })
+    const wrapper = factory()
+    await flushPromises()
+    restore()
+    return wrapper
+  }
+
+  it('renders DLNA menu and saves empty rating_mode', async () => {
+    const api = (await import('@/api')).default
+    const wrapper = factory()
+    await flushPromises()
+    expect(wrapper.text()).toContain('DLNA 服务')
+    wrapper.vm.dlnaConfig.enabled = true
+    wrapper.vm.dlnaConfig.rating_mode = []
+    api.put.mockClear()
+    await wrapper.vm.saveDlnaConfig()
+    expect(api.put).toHaveBeenCalledWith('/config/dlna', expect.objectContaining({
+      enabled: true, rating_mode: [],
+    }))
+  })
+
+  it('菜单包含「DLNA 配置」，点击后显示 DLNA 服务分区及全部字段', async () => {
+    const wrapper = factory()
+    await flushPromises()
+    const labels = wrapper.findAll('.menu-item').map((el) => el.text().trim())
+    expect(labels).toContain('DLNA 配置')
+    await clickMenuItem(wrapper, 'DLNA 配置')
+    const section = wrapper.find('.dlna-section')
+    expect(section.exists()).toBe(true)
+    expect(section.isVisible()).toBe(true)
+    expect(section.text()).toContain('DLNA 服务')
+    for (const label of ['启用 DLNA', '设备名称', '端口', '广播地址', '允许的评级', '媒体来源', '容器单页上限']) {
+      expect(section.text()).toContain(label)
+    }
+    const mediaLabels = section.findAll('.radio-button-stub').map((b) => b.attributes('data-label'))
+    expect(mediaLabels).toEqual(['auto', 'preview', 'original'])
+  })
+
+  it('loadConfig() 从 response.data.dlna 回填 dlnaConfig', async () => {
+    const wrapper = await mountWithConfig({
+      enabled: true,
+      device_name: 'Living Room TV',
+      port: 8300,
+      advertise_ip: '192.168.1.20',
+      rating_mode: ['s', 'q'],
+      media_source: 'preview',
+      max_items_per_container: 150,
+    })
+    expect(wrapper.vm.dlnaConfig).toEqual({
+      enabled: true,
+      device_name: 'Living Room TV',
+      port: 8300,
+      advertise_ip: '192.168.1.20',
+      rating_mode: ['s', 'q'],
+      media_source: 'preview',
+      max_items_per_container: 150,
+    })
+  })
+
+  it('response.data.dlna 缺失时使用默认值', async () => {
+    const wrapper = await mountWithConfig(undefined)
+    expect(wrapper.vm.dlnaConfig).toEqual(DEFAULT_DLNA)
+  })
+
+  it('rating_mode 三个复选框可独立勾选，全不选显示「未选择 = 仅 Safe」', async () => {
+    const wrapper = factory()
+    await flushPromises()
+    await clickMenuItem(wrapper, 'DLNA 配置')
+    const section = wrapper.find('.dlna-section')
+    const boxes = section.findAll('.checkbox-stub')
+    expect(boxes.map((b) => b.attributes('data-value'))).toEqual(['s', 'q', 'e'])
+    expect(section.text()).not.toContain('未选择 = 仅 Safe')
+
+    const toggle = async (index) => {
+      const input = wrapper.find('.dlna-section').findAll('.checkbox-stub input')[index]
+      await input.trigger('change')
+    }
+
+    // 默认 ['s']：勾选 q → ['s', 'q']
+    await toggle(1)
+    expect(wrapper.vm.dlnaConfig.rating_mode).toEqual(['s', 'q'])
+    // 取消 s → ['q']
+    await toggle(0)
+    expect(wrapper.vm.dlnaConfig.rating_mode).toEqual(['q'])
+    // 取消 q → []，显示提示
+    await toggle(1)
+    expect(wrapper.vm.dlnaConfig.rating_mode).toEqual([])
+    expect(section.text()).toContain('未选择 = 仅 Safe')
+    // 再独立勾选 e → ['e']，提示消失
+    await toggle(2)
+    expect(wrapper.vm.dlnaConfig.rating_mode).toEqual(['e'])
+    expect(section.text()).not.toContain('未选择 = 仅 Safe')
+  })
+
+  it('点击保存 → PUT /config/dlna 发送完整字段（含 media_source / max_items）', async () => {
+    const api = (await import('@/api')).default
+    const wrapper = factory()
+    await flushPromises()
+    await clickMenuItem(wrapper, 'DLNA 配置')
+    Object.assign(wrapper.vm.dlnaConfig, {
+      enabled: true,
+      device_name: 'Living Room TV',
+      port: 8301,
+      advertise_ip: '192.168.1.50',
+      rating_mode: ['s', 'e'],
+      media_source: 'original',
+      max_items_per_container: 120,
+    })
+    await flushPromises()
+    api.put.mockClear()
+    const saveBtn = wrapper.find('.dlna-section').findAll('button').find((b) => b.text().trim() === '保存')
+    expect(saveBtn).toBeDefined()
+    await saveBtn.trigger('click')
+    await flushPromises()
+    expect(api.put).toHaveBeenCalledWith('/config/dlna', {
+      enabled: true,
+      device_name: 'Living Room TV',
+      port: 8301,
+      advertise_ip: '192.168.1.50',
+      rating_mode: ['s', 'e'],
+      media_source: 'original',
+      max_items_per_container: 120,
+    })
+  })
+
+  it('保存 DLNA 配置失败时展示后端错误详情', async () => {
+    const api = (await import('@/api')).default
+    const wrapper = factory()
+    await flushPromises()
+    await clickMenuItem(wrapper, 'DLNA 配置')
+    api.put.mockRejectedValueOnce(new Error('DLNA server failed'))
+    const errSpy = vi.spyOn(ElMessage, 'error').mockImplementation(() => {})
+
+    await wrapper.vm.saveDlnaConfig()
+
+    expect(errSpy).toHaveBeenCalledWith('保存失败：DLNA server failed')
+    errSpy.mockRestore()
+  })
+
+  it('保存 DLNA 配置进行中禁用重置按钮', async () => {
+    const api = (await import('@/api')).default
+    const wrapper = factory()
+    await flushPromises()
+    await clickMenuItem(wrapper, 'DLNA 配置')
+    let release
+    api.put.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    const saving = wrapper.vm.saveDlnaConfig()
+    await flushPromises()
+    const resetBtn = wrapper.find('.dlna-section').findAll('button').find((b) => b.text().trim() === '重置')
+    expect(resetBtn.attributes('disabled')).toBeDefined()
+
+    release({ data: {} })
+    await saving
+    await flushPromises()
+    expect(resetBtn.attributes('disabled')).toBeUndefined()
+  })
+
+  it('点击重置 → POST /config/reset?section=dlna（确认文案含 DLNA 配置）', async () => {
+    const api = (await import('@/api')).default
+    const wrapper = factory()
+    await flushPromises()
+    await clickMenuItem(wrapper, 'DLNA 配置')
+    const confirmSpy = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+    api.post.mockClear()
+    const resetBtn = wrapper.find('.dlna-section').findAll('button').find((b) => b.text().trim() === '重置')
+    expect(resetBtn).toBeDefined()
+    await resetBtn.trigger('click')
+    await flushPromises()
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('DLNA 配置'), '确认重置', expect.anything())
+    expect(api.post).toHaveBeenCalledWith('/config/reset?section=dlna')
     confirmSpy.mockRestore()
   })
 })

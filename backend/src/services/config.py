@@ -10,6 +10,7 @@ from src.common.settings import (
     ApiConfig,
     DatabaseConfig,
     DownloaderConfig,
+    DlnaConfig,
     FavoritesConfig,
     TagCacheConfig,
 )
@@ -33,6 +34,11 @@ class ConfigService:
     def get_tag_cache_config() -> TagCacheConfig:
         """获取标签缓存配置（定时增量刷新开关 + cron）"""
         return config.tag_cache
+
+    @staticmethod
+    def get_dlna_config() -> DlnaConfig:
+        """获取 DLNA 配置（开关 / 设备名 / 端口 / 广播地址 / 评级 / 媒体来源）"""
+        return config.dlna
 
     @staticmethod
     def update_tag_cache_config(tag_cache_config: TagCacheConfig) -> bool:
@@ -81,6 +87,25 @@ class ConfigService:
             return True
         except Exception as e:
             raise e
+
+    @staticmethod
+    def update_dlna_config(dlna_config: DlnaConfig) -> bool:
+        """
+        更新 DLNA 配置
+
+        仅负责校验与写盘，是否重启 DLNA 服务由 API 层调用 DlnaLifecycle.apply_config 决定。
+
+        Args:
+            dlna_config: DLNA 配置数据（也接受可校验为 DlnaConfig 的字典）
+
+        Returns:
+            是否成功
+        """
+        try:
+            config.update_config(DlnaConfig.model_validate(dlna_config))
+            return True
+        except Exception:
+            return False
 
     @staticmethod
     def update_downloader_config(down_config: DownloaderConfig) -> bool:
@@ -178,6 +203,7 @@ class ConfigService:
             "database": DatabaseConfig,
             "favorites": FavoritesConfig,
             "tag_cache": TagCacheConfig,
+            "dlna": DlnaConfig,
         }
 
         reset_model = reset_map.get(section)

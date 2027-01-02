@@ -1,9 +1,12 @@
 """MyFavoriteDao - my_favorite 表的数据访问层"""
+from datetime import datetime
 from typing import List, Optional
 
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.common.constant import Rating
 from src.models.database.my_favorite import MyFavorite
 from src.models.database.yande import YandeData
 
@@ -87,3 +90,43 @@ class MyFavoriteDao:
             }
             for _, yande in records
         ]
+
+    @staticmethod
+    def list_downloaded_paginated(
+        session: Session,
+        ratings: frozenset[Rating],
+        offset: int,
+        limit: int,
+    ) -> tuple[list[YandeData], int]:
+        """DLNA「我的最爱」只读分页：已下载且评级命中的图片，按收藏时间倒序。
+
+        口径：my_favorite INNER JOIN yande_data，down_flag=True，rating 命中 ratings；
+        排序 created_at DESC, yande_data.id DESC；total 为同口径过滤后实际总数。
+        """
+        filters = [
+            YandeData.down_flag.is_(True),
+            YandeData.rating.in_(list(ratings)),
+        ]
+        total_stmt = (
+            select(func.count())
+            .select_from(MyFavorite)
+            .join(YandeData, YandeData.id == MyFavorite.image_id)
+            .where(*filters)
+        )
+        query_stmt = (
+            select(YandeData)
+            .select_from(MyFavorite)
+            .join(YandeData, YandeData.id == MyFavorite.image_id)
+            .where(*filters)
+            .order_by(MyFavorite.created_at.desc(), YandeData.id.desc())
+            .offset(max(offset, 0))
+            .limit(limit)
+        )
+        rows = list(session.execute(query_stmt).scalars().all())
+        total = int(session.execute(total_stmt).scalar() or 0)
+        return rows, total
+
+    @staticmethod
+    def max_created_at(session: Session) -> Optional[datetime]:
+        """我的最爱最大收藏时间；无记录返回 None（供 SystemUpdateID 指纹用）。"""
+        return session.execute(select(func.max(MyFavorite.created_at))).scalar()

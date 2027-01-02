@@ -22,6 +22,7 @@ dependencies = [
     "filecache>=0.81",
     "pillow>=12.2.0",
     "apscheduler>=3.10,<4.0",
+    "async-upnp-client>=0.49,<0.50",
 ]
 
 [dependency-groups]

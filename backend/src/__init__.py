@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict
 from src.api import APILoader
 from src.common.constant import path_constant
 from src.lifecycle.download import DownloadLifecycle
+from src.lifecycle.dlna import DlnaLifecycle
 from src.lifecycle.lifespan import LifespanRegistry
 from src.lifecycle.scheduler import SchedulerLifecycle
 from src.middleware.errors import ErrorHandleMiddleware
@@ -98,6 +99,7 @@ def init_app(app: FastAPI) -> FastAPI:
     FrontendStaticLoader.init_app(app)
     LifespanRegistry.register(DownloadLifecycle.lifespan)
     LifespanRegistry.register(SchedulerLifecycle.lifespan)
+    LifespanRegistry.register(DlnaLifecycle.lifespan)
     LifespanRegistry.init_app(app)
 
     _print_startup_banner(app_config)
