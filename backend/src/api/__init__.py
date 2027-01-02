@@ -1,5 +1,6 @@
 import importlib.util
 import inspect
+import sys
 import traceback
 from pathlib import Path
 from types import ModuleType
@@ -48,12 +49,20 @@ class APILoader:
     def registry_router_from_file(self, app: FastAPI, file_path) -> ModuleType:
         module_name = file_path.stem
         prefix = file_path.relative_to(self.base_path.parent).with_suffix('')
+        module_key = f"_yande_api_{file_path.relative_to(self.base_path).with_suffix('').as_posix().replace('/', '_')}"
 
-        spec = importlib.util.spec_from_file_location(module_name, file_path)
+        spec = importlib.util.spec_from_file_location(module_key, file_path)
         if spec is None or spec.loader is None:
             raise ImportError(f"Load API failed: {file_path}")
         module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        # Pydantic 2.14 解析泛型响应模型时需要从 sys.modules 取模块全局变量，
+        # 动态加载的路由模块必须在 exec_module 前登记，否则 BaseResponse[...] 会 KeyError。
+        sys.modules[module_key] = module
+        try:
+            spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_key, None)
+            raise
         for router_name, obj in inspect.getmembers(module):
             if isinstance(obj, APIRouter):
                 logger.info(f"Register router: {router_name} -> {str(prefix.as_posix())}")

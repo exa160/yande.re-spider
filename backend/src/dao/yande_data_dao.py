@@ -198,6 +198,101 @@ class YandeDataRepository(BaseDAO):
 
         return results, total
 
+    def query_dlna(
+        self,
+        query_params: YandeDataQueryParams,
+        ratings: frozenset[Rating],
+        offset: int,
+        limit: int,
+    ) -> Tuple[List[YandeData], int]:
+        """DLNA 收藏夹容器只读分页查询。
+
+        固定只返回 down_flag=True 且评级命中 ``ratings`` 的图片；评级只用显式
+        传入的 ``ratings``（忽略 query_params.rating，交集由调用方先算）。
+        tags/file_types/尺寸/大小/作者过滤复用 query_params 现有语义，排序固定 id DESC。
+
+        Args:
+            query_params: 解析后的查询参数（tags 走 _tag_filter，含 * 与 - 语义）
+            ratings: 有效评级集合；空集合表示无匹配
+            offset: 跳过的行数
+            limit: 单次返回上限
+
+        Returns:
+            (rows, total)：rows 为当前页 YandeData 列表，total 为过滤后实际总数
+        """
+        filter_funcs = [
+            YandeData.down_flag.is_(True),
+            YandeData.rating.in_(list(ratings)),
+        ]
+        filter_mappings = {
+            "tags": lambda v: self._tag_filter(v),
+            "file_types": lambda v: YandeData.file_ext.in_(v),
+            "min_width": lambda v: YandeData.width >= v,
+            "max_width": lambda v: YandeData.width <= v,
+            "min_height": lambda v: YandeData.height >= v,
+            "max_height": lambda v: YandeData.height <= v,
+            "min_file_size": lambda v: YandeData.file_size >= v * 1024,
+            "max_file_size": lambda v: YandeData.file_size <= v * 1024,
+            "author": lambda v: YandeData.author.contains(v),
+        }
+        for param_name, filter_func in filter_mappings.items():
+            param_value = getattr(query_params, param_name, None)
+            if param_value is None:
+                continue
+            cond = filter_func(param_value)
+            if cond is not None:
+                filter_funcs.append(cond)
+
+        count_stmt = select(func.count()).select_from(YandeData).filter(*filter_funcs)
+        query_stmt = (
+            select(YandeData)
+            .filter(*filter_funcs)
+            .order_by(YandeData.id.desc())
+            .offset(max(offset, 0))
+            .limit(limit)
+        )
+        results = list(self.session.execute(query_stmt).scalars().all())
+        total = int(self.session.execute(count_stmt).scalar() or 0)
+        return results, total
+
+    def query_random_dlna(
+        self,
+        ratings: frozenset[Rating],
+        seed: int,
+        offset: int,
+        limit: int,
+    ) -> Tuple[List[YandeData], int]:
+        """DLNA 随机浏览容器只读分页查询。
+
+        固定 down_flag=True 且评级命中 ``ratings``；排序使用 seed 稳定的确定性
+        随机顺序（seeded_order_expr + id 兜底），同 seed 同候选池返回同一序列。
+        total 为过滤后实际总数，不因 limit 截断。
+
+        Args:
+            ratings: 有效评级集合；空集合表示无匹配
+            seed: 确定性随机种子
+            offset: 跳过的行数
+            limit: 单次返回上限
+
+        Returns:
+            (rows, total)
+        """
+        filter_funcs = [
+            YandeData.down_flag.is_(True),
+            YandeData.rating.in_(list(ratings)),
+        ]
+        count_stmt = select(func.count()).select_from(YandeData).filter(*filter_funcs)
+        query_stmt = (
+            select(YandeData)
+            .filter(*filter_funcs)
+            .order_by(seeded_order_expr(self.session, seed), YandeData.id)
+            .offset(max(offset, 0))
+            .limit(limit)
+        )
+        results = list(self.session.execute(query_stmt).scalars().all())
+        total = int(self.session.execute(count_stmt).scalar() or 0)
+        return results, total
+
     def get_by_id(self, image_id: int) -> Optional[YandeData]:
         stmt = select(YandeData).filter_by(id=image_id)
         return self.session.execute(stmt).scalar_one_or_none()

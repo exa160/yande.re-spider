@@ -31,6 +31,13 @@
       >
         收藏夹配置
       </div>
+      <div
+        class="menu-item"
+        :class="{ active: activeMenu === 'dlna' }"
+        @click="activeMenu = 'dlna'"
+      >
+        DLNA 配置
+      </div>
       <div 
         class="menu-item" 
         :class="{ active: activeMenu === 'advanced' }"
@@ -124,6 +131,16 @@
           @save="saveFavorites"
         />
       </div>
+
+      <!-- DLNA 服务 -->
+      <div v-show="activeMenu === 'dlna'" class="config-section dlna-section">
+        <DlnaConfigSection
+          :config="dlnaConfig"
+          :saving="saving"
+          @save="saveDlnaConfig"
+          @reset="resetConfig('dlna')"
+        />
+      </div>
     </div>
 
     <PreviewCleanupDialog v-model="showCleanupDialog" :mode="selectedCleanupMode" />
@@ -150,6 +167,7 @@ import DatabaseConfigSection from './config/DatabaseConfigSection.vue'
 import AboutSection from './config/AboutSection.vue'
 import AdvancedFeaturesSection from './config/AdvancedFeaturesSection.vue'
 import FavoritesConfigSection from './config/FavoritesConfigSection.vue'
+import DlnaConfigSection from './config/DlnaConfigSection.vue'
 // 标签缓存频率常量与星期选项：本文件的 cron 解析/生成逻辑与 AdvancedFeaturesSection 模板共用
 import { TAG_CACHE_FREQ_DAILY, TAG_CACHE_FREQ_WEEKLY, TAG_CACHE_FREQ_CUSTOM, WEEKDAY_OPTIONS } from './config/tagCacheOptions'
 // 跨分区共享的行布局/表单样式（scoped 无法穿透兄弟子组件，集中为全局表）
@@ -182,6 +200,22 @@ const databaseConfig = ref({
   user: 'root',
   password: '',
   schema_name: 'Pictures'
+})
+
+// DLNA 配置（独立响应式状态；默认值与后端 DlnaConfig 一致）
+const DLNA_DEFAULTS = {
+  enabled: false,
+  device_name: 'Yande.re Gallery',
+  port: 8200,
+  advertise_ip: '',
+  rating_mode: ['s'],
+  media_source: 'auto',
+  max_items_per_container: 200,
+}
+
+const dlnaConfig = reactive({
+  ...DLNA_DEFAULTS,
+  rating_mode: [...DLNA_DEFAULTS.rating_mode],
 })
 
 const saving = ref(false)
@@ -873,6 +907,17 @@ const loadConfig = async () => {
       verify_md5: config.downloader.verify_md5 ?? true
     }
     databaseConfig.value = config.database
+    // DLNA 配置：缺失字段用默认值兜底（response.data.dlna 缺失时也回落到默认值）
+    const dlna = config.dlna || {}
+    dlnaConfig.enabled = dlna.enabled ?? DLNA_DEFAULTS.enabled
+    dlnaConfig.device_name = dlna.device_name ?? DLNA_DEFAULTS.device_name
+    dlnaConfig.port = dlna.port ?? DLNA_DEFAULTS.port
+    dlnaConfig.advertise_ip = dlna.advertise_ip ?? DLNA_DEFAULTS.advertise_ip
+    dlnaConfig.rating_mode = Array.isArray(dlna.rating_mode)
+      ? [...dlna.rating_mode]
+      : [...DLNA_DEFAULTS.rating_mode]
+    dlnaConfig.media_source = dlna.media_source ?? DLNA_DEFAULTS.media_source
+    dlnaConfig.max_items_per_container = dlna.max_items_per_container ?? DLNA_DEFAULTS.max_items_per_container
   } catch (error) {
     ElMessage.error('加载配置失败')
   }
@@ -954,6 +999,28 @@ const saveDatabaseConfig = async () => {
   }
 }
 
+const saveDlnaConfig = async () => {
+  saving.value = true
+  try {
+    const payload = {
+      enabled: dlnaConfig.enabled,
+      device_name: dlnaConfig.device_name,
+      port: dlnaConfig.port,
+      advertise_ip: dlnaConfig.advertise_ip,
+      // 空列表合法：全不选时原样保存 []（后端运行时等价仅 Safe）
+      rating_mode: Array.isArray(dlnaConfig.rating_mode) ? [...dlnaConfig.rating_mode] : [],
+      media_source: dlnaConfig.media_source,
+      max_items_per_container: dlnaConfig.max_items_per_container,
+    }
+    await api.put('/config/dlna', payload)
+    ElMessage.success('DLNA 配置保存成功')
+  } catch (error) {
+    ElMessage.error('保存失败：' + (error?.message || '未知错误'))
+  } finally {
+    saving.value = false
+  }
+}
+
 const testConnection = async () => {
   testing.value = true
   try {
@@ -971,12 +1038,13 @@ const testConnection = async () => {
 }
 
 // 分段重置：后端 /config/reset?section=xxx 是**按段**重置的
-// （支持 api / downloader / database / favorites / tag_cache）。
+// （支持 api / downloader / database / favorites / tag_cache / dlna）。
 // 每个分区各自提供「重置」入口，只重置本分区，避免在某个分区点重置误伤其它分区。
 const RESET_SECTION_LABELS = {
   api: 'API 配置',
   downloader: '下载器配置',
   database: '数据库配置',
+  dlna: 'DLNA 配置',
 }
 
 const resetConfig = async (section = 'database') => {

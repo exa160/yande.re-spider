@@ -71,10 +71,13 @@
 - 无法直连 yande 站时，需要自行准备梯子（见 [代理配置说明](docs/proxy-config.md)）
 - 未对文件名做 uuid 转换，请勿直接将该服务放至外网
 
-## 最近更新（v1.2 → v1.3.2）
+## 最近更新（v1.2 → v1.4.2）
 
 | 领域 | 更新内容 |
 |------|---------|
+| DLNA | 新增收藏夹分类 DLNA 服务，只读虚拟目录；默认关闭、默认仅 Safe 评级，仅建议可信局域网使用 |
+| 依赖 | 前后端依赖升级到最新版；前端升级 Vue Router 5 / Pinia 4 / TypeScript 7 / Vite 8 / Vitest 5，构建使用 Node 24 |
+| 文档 | 新增 DLNA 配置说明与开源项目致谢/许可证说明 |
 | 收藏夹 | 同步游标支持点击编辑 / 获取本地最新 / 二次确认清除；预览图数量支持 4/6/8 档位（兼容旧值） |
 | 修复 | 手动立即执行后下载轮询未唤醒；大屏切图 tag 配色不刷新；夜间模式 radio 白边/亮蓝/圆角问题 |
 | 配置 | 各分区重置只重置当前分区；配置页暗色模式补齐 |
@@ -226,6 +229,29 @@ uvicorn service:main_app --host 0.0.0.0 --port 8000 --workers 2
 | [docs/proxy-config.md](docs/proxy-config.md) | 代理配置说明 |
 | [docs/release.md](docs/release.md) | 版本与发布流程 |
 | [docs/superpowers/specs/](docs/superpowers/specs/) | 各项功能的设计文档 |
+
+## 开源项目与致谢
+
+本项目的 DLNA 功能在实现与兼容性调研阶段参考了以下开源项目，在此向各项目的作者与维护者致谢。
+
+### 运行时依赖
+
+| 项目 | 用途 | 许可证 |
+|------|------|--------|
+| [async-upnp-client](https://github.com/StevenLooman/async_upnp_client) | 提供 UPnP/SSDP/SOAP 协议骨架（`async-upnp-client>=0.49.3,<0.50`，当前锁定 0.49.3） | Apache-2.0 |
+
+### 设计与兼容性参考
+
+以下项目仅用于协议行为与兼容性调研，不是本项目的运行时依赖，也未将其源代码并入本项目：
+
+| 项目 | 参考内容 | 许可证 |
+|------|----------|--------|
+| [Gerbera](https://github.com/gerbera/gerbera) | DLNA 目录组织与 Samsung `xmlns:sec` 命名空间兼容性 | GPLv2 |
+| [immich-dlna-proxy](https://github.com/jastBytes/immich-dlna-proxy) | DLNA/Samsung 协议兼容性参考 | MIT |
+| [Cohen3](https://github.com/opacam/Cohen3) | UPnP/DLNA 协议实现与生态调研 | MIT |
+| [ZeroConfigDLNA](https://github.com/richstokes/ZeroConfigDLNA) | DLNA 发现与使用场景调研 | MIT |
+
+各项目的许可证以其仓库原文为准；本项目自身的许可证见下节。
 
 ## 许可证
 

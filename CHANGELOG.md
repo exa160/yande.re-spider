@@ -3,6 +3,26 @@
 本项目的主要变更记录在此文件。历史版本可查看
 [GitHub Releases](https://github.com/exa160/yande.re-spider/releases)。
 
+## [v1.4.2] - 2027-01-02
+
+### 新增
+
+- 收藏夹分类 DLNA 服务：将收藏夹、我的最爱、随机浏览、最近下载以只读虚拟目录暴露给局域网 DLNA/UPnP 客户端；默认关闭、默认仅 Safe 评级，仅建议在可信局域网内使用。
+
+### 依赖与工具链
+
+- 前端依赖升级到最新版：Vue 3.5.48、Vue Router 5.7.7、Pinia 4.1.1、Element Plus 2.14.10、Axios 1.23.0；开发链升级 Vite 8.4.6、Vitest 5.1.2、happy-dom 21.0.4、TypeScript 7.1.2，并移除与 TS7 不兼容且未使用的 vue-tsc。
+- 后端依赖升级到最新版：FastAPI 0.170.9、Starlette 1.11.2、SQLAlchemy 2.1.10、SQLModel 0.0.69、Pydantic 2.14.4、Pillow 13.1.0、Filelock 4.7.0 等；TestClient 开发依赖改为 httpx2。
+- Dockerfile 前端构建镜像升级到 Node 24 LTS；锁文件保留官方 npm / PyPI 源以兼容 GitHub CI。
+
+### 修复
+
+- 修复后端自动路由加载在 Pydantic 2.14 下未登记动态模块导致部分 `BaseResponse[...]` 路由注册失败的问题。
+
+### 文档
+
+- README 增加 DLNA 配置说明与开源项目致谢、许可证说明。
+
 ## [v1.3.2] - 2026-12-29
 
 ### 新增

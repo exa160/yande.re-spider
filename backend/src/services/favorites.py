@@ -25,6 +25,53 @@ from src.models.response.favorites import (
 )
 
 
+def parse_favorites_tags(tags: str) -> YandeDataRepository.YandeDataQueryParams:
+    """解析收藏夹标签字符串为本地查询参数（收藏夹与 DLNA 共用）。
+
+    支持 meta tag：``rating:`` / ``order:`` / ``width:`` / ``height:`` / ``ext:``；
+    其余 token 原样保留，包括 ``-`` 排除 token 与 ``*`` 通配 token，
+    交由 ``YandeDataRepository._tag_filter`` 解释。
+    """
+    params = YandeDataRepository.YandeDataQueryParams()
+
+    if not tags:
+        return params
+
+    tags_list = []
+    for part in tags.split():
+        if part.startswith("rating:"):
+            rating_str = part.split(":", 1)[1]
+            if not params.rating:
+                params.rating = []
+            params.rating.append(Rating(rating_str))
+        elif part.startswith("order:"):
+            order = part.split(":", 1)[-1]
+            params.sort_by = order.split("_")[0]
+            params.sort_order = order.split("_")[1] if "_" in order else "desc"
+        elif part.startswith("width:>="):
+            width = part.split(":", 1)[1].removeprefix(">=")
+            params.min_width = int(width)
+        elif part.startswith("width:<="):
+            width = part.split(":", 1)[1].removeprefix("<=")
+            params.max_width = int(width)
+        elif part.startswith("height:>="):
+            height = part.split(":", 1)[1].removeprefix(">=")
+            params.min_height = int(height)
+        elif part.startswith("height:<="):
+            height = part.split(":", 1)[1].removeprefix("<=")
+            params.max_height = int(height)
+        elif part.startswith("ext:"):
+            ext = part.split(":", 1)[1]
+            params.file_types = [ext]
+        else:
+            tags_list.append(part)
+
+    if tags_list:
+        params.tags = " ".join(tags_list)
+
+    return params
+
+
 def _preview_count_for_local_count(local_count: int, tile_size: str = "adaptive") -> int:
     """根据 tile_size 计算每个收藏夹返回的预览图数量。
 
@@ -423,47 +470,5 @@ class FavoritesService:
 
     @staticmethod
     def _parse_tags_to_params(tags_str: str) -> YandeDataRepository.YandeDataQueryParams:
-        """
-        解析标签字符串为查询参数
-        TODO 与生成tag的代码有重复
-        TODO -排除功能
-        """
-        params = YandeDataRepository.YandeDataQueryParams()
-
-        if not tags_str:
-            return params
-
-        tags_list = []
-        parts = tags_str.split()
-        for part in parts:
-            if part.startswith("rating:"):
-                rating_str = part.split(":", 1)[1]
-                if not params.rating:
-                    params.rating = []
-                params.rating.append(Rating(rating_str))
-            elif part.startswith("order:"):
-                order = part.split(":", 1)[-1]
-                params.sort_by = order.split("_")[0]
-                params.sort_order = order.split("_")[1] if "_" in order else "desc"
-            elif part.startswith("width:>="):
-                width = part.split(":", 1)[1]
-                params.min_width = int(width)
-            elif part.startswith("width:<="):
-                width = part.split(":", 1)[1]
-                params.max_width = int(width)
-            elif part.startswith("height:>="):
-                height = part.split(":", 1)[1]
-                params.min_height = int(height)
-            elif part.startswith("height:<="):
-                height = part.split(":", 1)[1]
-                params.max_height = int(height)
-            elif part.startswith("ext:"):
-                ext = part.split(":", 1)[1]
-                params.file_types = [ext]
-            elif not part.startswith("-"):
-                tags_list.append(part)
-
-        if tags_list:
-            params.tags = " ".join(tags_list)
-
-        return params
+        """解析标签字符串为查询参数（委托共享解析器，保持既有调用方兼容）。"""
+        return parse_favorites_tags(tags_str)

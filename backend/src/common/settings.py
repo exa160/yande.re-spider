@@ -1,12 +1,12 @@
 from functools import wraps
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import yaml
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_serializer, field_validator
 
-from src.common.constant import path_constant
+from src.common.constant import Rating, path_constant
 
 
 class ConfigModel(BaseModel):
@@ -195,6 +195,37 @@ class TagCacheConfig(ConfigModel):
         return v.strip()
 
 
+class DlnaConfig(ConfigModel):
+    """DLNA 配置
+
+    rating_mode 允许空列表；空列表运行时等价 Safe（见 effective_ratings）。
+    """
+    enabled: bool = Field(default=False, description="DLNA 服务总开关")
+    device_name: str = Field(default="Yande.re Gallery", description="DLNA 设备显示名")
+    port: int = Field(default=8200, ge=1, le=65535, description="DLNA HTTP/SSDP 端口")
+    advertise_ip: str = Field(default="", description="空=自动探测；多网卡时手动指定")
+    rating_mode: list[Rating] = Field(
+        default_factory=lambda: [Rating.S],
+        description="允许的评级列表；空列表运行时按 Safe 处理",
+    )
+    media_source: Literal["auto", "preview", "original"] = Field(default="auto")
+    max_items_per_container: int = Field(default=200, ge=1, le=1000)
+
+    @field_validator("rating_mode")
+    @classmethod
+    def _validate_rating_mode(cls, v: list[Rating]) -> list[Rating]:
+        """去重并按 Safe -> Questionable -> Explicit 固定顺序输出；空列表保持 []。"""
+        if not v:
+            return []
+        order = {rating: index for index, rating in enumerate(Rating)}
+        return sorted(set(v), key=order.__getitem__)
+
+    @property
+    def effective_ratings(self) -> frozenset[Rating]:
+        """运行时有效评级集合；空列表等价仅 Safe。"""
+        return frozenset(self.rating_mode) or frozenset({Rating.S})
+
+
 class Config(ConfigModel):
     app: AppConfig = AppConfig()
     database: DatabaseConfig = DatabaseConfig()
@@ -203,11 +234,12 @@ class Config(ConfigModel):
     scheduler: SchedulerConfig = SchedulerConfig()
     favorites: FavoritesConfig = FavoritesConfig()
     tag_cache: TagCacheConfig = TagCacheConfig()
+    dlna: DlnaConfig = DlnaConfig()
 
     @ConfigModel.set_frozen_data_
     def update_config(
         self,
-        config_model: DatabaseConfig | ApiConfig | DownloaderConfig | SchedulerConfig | FavoritesConfig | TagCacheConfig,
+        config_model: DatabaseConfig | ApiConfig | DownloaderConfig | SchedulerConfig | FavoritesConfig | TagCacheConfig | DlnaConfig,
     ):
         for config_name, config_data in self.__dict__.items():
             logger.info(f"{isinstance(config_model, type(config_data))}， Checking config: {config_name}, type: {type(config_data)}, new type: {type(config_model)}")

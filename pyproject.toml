@@ -1,31 +1,32 @@
 [project]
 name = "yande-re-spider"
-version = "1.3.2"
+version = "1.4.2"
 license = "LicenseRef-MITNC-1.1"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
-    "pydantic>=2.4.2",
-    "loguru",
-    "requests[socks]",
-    "rich",
-    "pathvalidate",
-    "sqlalchemy>=2.0",
-    "sqlmodel>=0.0.14",
-    "mariadb",
-    "fastapi>=0.104.0",
-    "uvicorn[standard]>=0.24.0",
-    "python-multipart>=0.0.6",
-    "websockets>=12.0",
-    "pyyaml>=6.0",
-    "filelock",
+    "pydantic>=2.14.4",
+    "loguru>=0.8.0",
+    "requests[socks]>=2.34.2",
+    "rich>=15.0.0",
+    "pathvalidate>=3.3.1",
+    "sqlalchemy>=2.1.10",
+    "sqlmodel>=0.0.69",
+    "mariadb>=1.1.15",
+    "fastapi>=0.170.9",
+    "uvicorn[standard]>=0.58.0",
+    "python-multipart>=0.0.37",
+    "websockets>=17.4",
+    "pyyaml>=6.0.5",
+    "filelock>=4.7.0",
     "filecache>=0.81",
-    "pillow>=12.2.0",
-    "apscheduler>=3.10,<4.0",
+    "pillow>=13.1.0",
+    "apscheduler>=3.11.4,<4.0",
+    "async-upnp-client>=0.49.3,<0.50",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.1",
-    "pytest>=9.0.3",
+    "httpx2>=2.18.4",
+    "pytest>=9.2.0",
 ]

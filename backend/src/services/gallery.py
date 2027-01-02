@@ -2,6 +2,8 @@
 图库业务逻辑层
 """
 
+import os
+import secrets
 import time
 from typing import List, Optional
 
@@ -524,18 +526,34 @@ class GalleryService:
             logger.warning(f"Original image {image_id} not found for preview generation")
             return None
 
+        temp_path: Optional[str] = None
         try:
-            img = Image.open(str(original_path))
-            img.thumbnail(
-                (600, 600), Image.Resampling.LANCZOS
+            preview_path.parent.mkdir(parents=True, exist_ok=True)
+            temp_path = str(
+                preview_path.parent
+                / f".{preview_path.stem}.{secrets.token_hex(8)}.tmp"
             )
-            if img.mode == "RGBA":
-                img = img.convert("RGB")
-            img.save(str(preview_path), "JPEG", quality=85)
+            fd = os.open(temp_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+            os.close(fd)
+            with Image.open(str(original_path)) as img:
+                img.thumbnail(
+                    (600, 600), Image.Resampling.LANCZOS
+                )
+                if img.mode == "RGBA":
+                    img = img.convert("RGB")
+                img.save(temp_path, "JPEG", quality=85)
+            os.replace(temp_path, preview_path)
+            temp_path = None
             return preview_path if preview_path.exists() else None
         except Exception:
             logger.error(f"Failed to generate preview for image {image_id}", exc_info=True)
             return None
+        finally:
+            if temp_path is not None:
+                try:
+                    os.unlink(temp_path)
+                except OSError:
+                    pass
 
     @staticmethod
     def fetch_and_cache_preview(image_id: int):

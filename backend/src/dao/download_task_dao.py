@@ -11,8 +11,9 @@ from typing import Dict, List, Optional, Tuple
 
 from loguru import logger
 from sqlalchemy import case, delete, func, or_, select, update
+from sqlalchemy.orm import Session
 
-from src.common.constant import TaskStatus
+from src.common.constant import Rating, TaskStatus
 from src.dao.database import BaseDAO
 from src.models.database.yande import DownloadTask, YandeData
 
@@ -365,6 +366,57 @@ class DownloadTaskDao(BaseDAO):
             )
         )
         return self.session.execute(stmt).scalar() or 0
+
+    @staticmethod
+    def list_recent_downloaded_paginated(
+        session: Session,
+        ratings: frozenset[Rating],
+        offset: int,
+        limit: int,
+    ) -> Tuple[List[YandeData], int]:
+        """DLNA「最近下载」只读分页：已下载且评级命中的去重图片，按最新完成时间倒序。
+
+        口径：status=COMPLETED、completed_at 非空、JOIN yande_data 且 down_flag=True、
+        rating 命中 ratings；按 image_id 分组取 MAX(completed_at) 去重，
+        排序 MAX(completed_at) DESC, image_id DESC；
+        total 为同口径 COUNT(DISTINCT image_id)。
+        """
+        latest_subq = (
+            select(
+                DownloadTask.image_id.label("image_id"),
+                func.max(DownloadTask.completed_at).label("latest_completed_at"),
+            )
+            .where(
+                DownloadTask.status == TaskStatus.COMPLETED,
+                DownloadTask.completed_at.isnot(None),
+            )
+            .group_by(DownloadTask.image_id)
+            .subquery()
+        )
+        filters = [
+            YandeData.down_flag.is_(True),
+            YandeData.rating.in_(list(ratings)),
+        ]
+        query_stmt = (
+            select(YandeData)
+            .join(latest_subq, latest_subq.c.image_id == YandeData.id)
+            .where(*filters)
+            .order_by(
+                latest_subq.c.latest_completed_at.desc(),
+                YandeData.id.desc(),
+            )
+            .offset(max(offset, 0))
+            .limit(limit)
+        )
+        count_stmt = (
+            select(func.count(func.distinct(latest_subq.c.image_id)))
+            .select_from(latest_subq)
+            .join(YandeData, YandeData.id == latest_subq.c.image_id)
+            .where(*filters)
+        )
+        rows = list(session.execute(query_stmt).scalars().all())
+        total = int(session.execute(count_stmt).scalar() or 0)
+        return rows, total
 
     def count_completed_distinct_images(self) -> int:
         """COUNT(DISTINCT image_id)，口径与 list_completed_image_ids 对齐。

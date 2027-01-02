@@ -2,6 +2,8 @@
 配置管理相关API路由
 """
 
+import asyncio
+
 from fastapi import APIRouter, Query
 
 from src.common.constant import ErrMsg
@@ -9,9 +11,11 @@ from src.common.settings import (
     ApiConfig,
     DatabaseConfig,
     DownloaderConfig,
+    DlnaConfig,
     FavoritesConfig,
     TagCacheConfig,
 )
+from src.lifecycle.dlna import DlnaLifecycle
 from src.middleware.errors import APIException
 from src.models.response.base_response import BaseResponse
 from src.models.response.config import ConfigResponse
@@ -97,6 +101,32 @@ async def update_tag_cache_config_endpoint(
     return BaseResponse(message=ErrMsg.CONFIG_UPDATE_SUCCESS)
 
 
+@router.get(
+    "/dlna", response_model=BaseResponse[DlnaConfig], summary="获取 DLNA 配置"
+)
+async def get_dlna_config_endpoint() -> BaseResponse[DlnaConfig]:
+    """获取 DLNA 配置（开关 / 设备名 / 端口 / 广播地址 / 评级 / 媒体来源 / 单容器条数）"""
+    data = await asyncio.to_thread(ConfigService.get_dlna_config)
+    return BaseResponse(message=ErrMsg.OK.msg, data=data)
+
+
+@router.put("/dlna", response_model=BaseResponse, summary="更新 DLNA 配置")
+async def update_dlna_config_endpoint(dlna_config: DlnaConfig) -> BaseResponse:
+    """更新 DLNA 配置。
+
+    保存成功后立即应用：需要重启的字段（开关 / 端口 / 广播地址 / 设备名）会重启服务，
+    其余字段热更新；应用失败返回 CONFIG_UPDATE_ERROR。
+    """
+    success = await asyncio.to_thread(
+        ConfigService.update_dlna_config, dlna_config
+    )
+    if not success:
+        raise APIException(ErrMsg.CONFIG_UPDATE_ERROR)
+    if not await DlnaLifecycle.apply_config():
+        raise APIException(ErrMsg.CONFIG_UPDATE_ERROR)
+    return BaseResponse(message=ErrMsg.CONFIG_UPDATE_SUCCESS)
+
+
 @router.post("/test-connection", response_model=BaseResponse, summary="测试数据库连接")
 async def test_database_connection(database_config: DatabaseConfig) -> BaseResponse:
     """测试数据库连接"""
@@ -106,10 +136,16 @@ async def test_database_connection(database_config: DatabaseConfig) -> BaseRespo
 
 @router.post("/reset", response_model=BaseResponse, summary="重置配置")
 async def reset_config(
-    section: str = Query(..., description="配置类型: api, downloader, database, favorites, tag_cache"),
+    section: str = Query(
+        ...,
+        description="配置类型: api, downloader, database, favorites, tag_cache, dlna",
+    ),
 ) -> BaseResponse:
     """重置指定段的配置"""
     success, message = ConfigService.reset_config(section)
     if not success:
         raise APIException(ErrMsg.CONFIG_RESET_ERROR, data=message)
+    if section == "dlna":
+        if not await DlnaLifecycle.apply_config():
+            raise APIException(ErrMsg.CONFIG_UPDATE_ERROR)
     return BaseResponse(message="Reset success.")
