@@ -18,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DESKTOP = REPO_ROOT / "desktop"
 NSI = DESKTOP / "nsis" / "installer.nsi"
 DIST = REPO_ROOT / "dist"
-OUTPUT = REPO_ROOT / "YandeSpider-Setup-v1.3.2.exe"
+OUTPUT = REPO_ROOT / "YandeSpider-Setup-v1.4.2.exe"
 
 
 def main() -> None:
