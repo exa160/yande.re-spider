@@ -20,7 +20,7 @@ from src.models.response.gallery import (
     ImageDetailResponse,
 )
 from src.services.gallery import GalleryService
-from src.infrastructure.image_cache import _preview_executor
+from src.infrastructure.image_cache import PREVIEW_CACHE_CONTROL, _preview_executor
 
 router = APIRouter()
 
@@ -176,7 +176,10 @@ async def get_preview_image(image_id: int):
     """获取预览图文件"""
     preview_path = GalleryService.get_preview_path(f"{image_id}.jpg")
     if preview_path.exists():
-        return FileResponse(str(preview_path))
+        return FileResponse(
+            str(preview_path),
+            headers={"Cache-Control": PREVIEW_CACHE_CONTROL},
+        )
     raise APIException(ErrMsg.NOT_FOUND)
 
 
@@ -187,7 +190,10 @@ async def generate_preview_from_original(image_id: int, file_ext: str = "jpg"):
         _preview_executor, GalleryService.generate_preview, image_id, file_ext
     )
     if preview_path:
-        return FileResponse(str(preview_path))
+        return FileResponse(
+            str(preview_path),
+            headers={"Cache-Control": PREVIEW_CACHE_CONTROL},
+        )
     raise APIException(ErrMsg.NOT_FOUND)
 
 
@@ -198,7 +204,10 @@ async def get_preview_for_local(image_id: int):
         _preview_executor, GalleryService.get_preview_for_local, image_id
     )
     if preview_path:
-        return FileResponse(str(preview_path))
+        return FileResponse(
+            str(preview_path),
+            headers={"Cache-Control": PREVIEW_CACHE_CONTROL},
+        )
     raise APIException(ErrMsg.NOT_FOUND)
 
 
@@ -209,7 +218,10 @@ async def fetch_and_cache_preview(image_id: int):
         _preview_executor, GalleryService.fetch_and_cache_preview, image_id
     )
     if preview_path:
-        return FileResponse(str(preview_path))
+        return FileResponse(
+            str(preview_path),
+            headers={"Cache-Control": PREVIEW_CACHE_CONTROL},
+        )
     raise APIException(ErrMsg.NOT_FOUND)
 
 

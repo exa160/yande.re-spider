@@ -84,7 +84,8 @@ const factory = (props = {}) => mount(WaterfallGallery, {
     stubs: {
       ElImage: {
         name: 'ElImage',
-        template: '<div class="el-image-stub"><slot name="error"/><slot name="placeholder"/></div>'
+        props: ['src'],
+        template: '<div class="el-image-stub" :data-src="src"><slot name="error"/><slot name="placeholder"/></div>'
       }
     }
   }
@@ -92,6 +93,8 @@ const factory = (props = {}) => mount(WaterfallGallery, {
 
 const elImageAt = (wrapper, i) =>
   wrapper.findAllComponents({ name: 'ElImage' }).at(i)
+
+const elImageSrcAt = (wrapper, i) => elImageAt(wrapper, i).attributes('data-src')
 
 // =============================================================================
 // 回归：列数只由容器宽度决定，**不随图片数量变化**
@@ -150,10 +153,11 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       expect(wrapper.findAll('.tile-skeleton').length).toBe(1)
     })
 
-    it('T3 @error 触发后自动 fallback 链失败：单图进入 FAILED，retry 按钮 +1', async () => {
+    it('T3 本地模式 @error 直接进入 FAILED（不触发远程）：retry 按钮 +1', async () => {
       const wrapper = factory()
       await wrapper.vm.$nextTick()
       await triggerAllIntersecting()
+      expect(elImageSrcAt(wrapper, 0)).toBe('/api/v1/gallery/cache/preview/local/1')
       await elImageAt(wrapper, 0).vm.$emit('error')
       await flushPromises()
       // 失败态仍是一张「骨架卡」：失败的图保留骨架（并标记 is-failed），
@@ -163,8 +167,9 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       expect(wrapper.findAll('.tile-skeleton.is-failed').length).toBe(1)
       expect(wrapper.findAll('.tile-skeleton-icon').length).toBe(1)
       expect(wrapper.findAll('.retry-button').length).toBe(1)
-      expect(api.get).toHaveBeenCalledWith('/gallery/cache/preview/local/1')
-      expect(api.get).toHaveBeenCalledWith('/gallery/cache/preview/fetch/1')
+      // 本地模式只走本地路径：不发起 fetch，也不再用 axios 中转
+      expect(elImageSrcAt(wrapper, 0)).toBe('/api/v1/gallery/cache/preview/local/1')
+      expect(api.get).not.toHaveBeenCalled()
     })
   })
 
@@ -207,14 +212,15 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
       expect(wrapper.findAll('.tile-skeleton').length).toBe(2)
     })
 
-    it('T7 retry 失败：mock api 抛错 → 重新显示 reload 按钮', async () => {
-      api.get.mockRejectedValue(new Error('network error'))
+    it('T7 retry 后再次 @error：重新显示 reload 按钮', async () => {
       const wrapper = factory()
       await wrapper.vm.$nextTick()
       await triggerAllIntersecting()
       await elImageAt(wrapper, 0).vm.$emit('error')
       await flushPromises()
       await wrapper.findAll('.retry-button')[0].trigger('click')
+      await flushPromises()
+      await elImageAt(wrapper, 0).vm.$emit('error')
       await flushPromises()
       expect(wrapper.findAll('.retry-button').length).toBe(1)
     })
@@ -235,30 +241,62 @@ describe('WaterfallGallery - 预览图加载状态机', () => {
     })
   })
 
-  describe('P2 - 自动 fallback 链成功（cache-buster 触发重载）', () => {
-    it('T9 @error → fallback 链成功 → previewCacheBuster 写入 → 不显示 retry 按钮', async () => {
-      api.get.mockResolvedValueOnce({ data: 'ok' })
-      const wrapper = factory()
+  describe('P2 - 直连 fallback（<img> 直连 /local → /fetch）', () => {
+    it('T9 在线模式优先本地：初始 /local，@error 后切 /fetch，@load 显示', async () => {
+      const wrapper = factory({ sourceMode: 'online' })
+      await wrapper.vm.$nextTick()
+      await triggerAllIntersecting()
+      expect(elImageSrcAt(wrapper, 0)).toBe('/api/v1/gallery/cache/preview/local/1')
+      await elImageAt(wrapper, 0).vm.$emit('error')
+      await flushPromises()
+      expect(wrapper.findAll('.retry-button').length).toBe(0)
+      expect(elImageSrcAt(wrapper, 0)).toBe('/api/v1/gallery/cache/preview/fetch/1')
+      await elImageAt(wrapper, 0).vm.$emit('load')
+      await flushPromises()
+      expect(wrapper.findAll('.tile-skeleton').length).toBe(1)
+      expect(api.get).not.toHaveBeenCalled()
+    })
+
+    it('T10 在线模式远端也失败：进入 FAILED，显示 retry', async () => {
+      const wrapper = factory({ sourceMode: 'online' })
       await wrapper.vm.$nextTick()
       await triggerAllIntersecting()
       await elImageAt(wrapper, 0).vm.$emit('error')
       await flushPromises()
-      expect(wrapper.findAll('.retry-button').length).toBe(0)
-      expect(api.get).toHaveBeenCalledTimes(1)
-      expect(api.get).toHaveBeenCalledWith('/gallery/cache/preview/local/1')
+      expect(elImageSrcAt(wrapper, 0)).toBe('/api/v1/gallery/cache/preview/fetch/1')
+      await elImageAt(wrapper, 0).vm.$emit('error')
+      await flushPromises()
+      expect(wrapper.findAll('.retry-button').length).toBe(1)
+      expect(elImageSrcAt(wrapper, 0)).toBe('/api/v1/gallery/cache/preview/fetch/1')
     })
 
-    it('T10 fallback 链防重入：同 id 并发 @error 只跑一次链', async () => {
-      let resolveFirst
-      api.get.mockImplementationOnce(() => new Promise((r) => { resolveFirst = r }))
-      const wrapper = factory()
+    it('T11 本地模式 @error 后不会切到 /fetch（仅本地路径）', async () => {
+      const wrapper = factory({ sourceMode: 'local' })
       await wrapper.vm.$nextTick()
       await triggerAllIntersecting()
-      elImageAt(wrapper, 0).vm.$emit('error')
-      elImageAt(wrapper, 0).vm.$emit('error')
-      expect(api.get).toHaveBeenCalledTimes(1)
-      resolveFirst({ data: 'ok' })
+      await elImageAt(wrapper, 0).vm.$emit('error')
       await flushPromises()
+      expect(elImageSrcAt(wrapper, 0)).toBe('/api/v1/gallery/cache/preview/local/1')
+      expect(wrapper.findAll('.retry-button').length).toBe(1)
+    })
+
+    it('T12 手动重试重置阶段并追加 ?ts=，成功后保留 token', async () => {
+      const wrapper = factory({ sourceMode: 'online' })
+      await wrapper.vm.$nextTick()
+      await triggerAllIntersecting()
+      await elImageAt(wrapper, 0).vm.$emit('error')
+      await flushPromises()
+      await elImageAt(wrapper, 0).vm.$emit('error')
+      await flushPromises()
+      expect(wrapper.findAll('.retry-button').length).toBe(1)
+      await wrapper.findAll('.retry-button')[0].trigger('click')
+      await flushPromises()
+      const retrySrc = elImageSrcAt(wrapper, 0)
+      expect(retrySrc).toMatch(/^\/api\/v1\/gallery\/cache\/preview\/local\/1\?ts=\d+$/)
+      await elImageAt(wrapper, 0).vm.$emit('load')
+      await flushPromises()
+      expect(elImageSrcAt(wrapper, 0)).toBe(retrySrc)
+      expect(wrapper.vm.previewCacheBuster.get(1)).toBeTruthy()
       expect(wrapper.findAll('.retry-button').length).toBe(0)
     })
   })

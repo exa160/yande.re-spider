@@ -741,19 +741,16 @@ const LOCAL_BACKED_SOURCES = new Set(['random', 'recent-downloads'])
 
 // WaterfallGallery 实际加载策略 sourceMode
 //   - favorites-folder-detail → 'local'
-//     复用本地瀑布流的 L1 静态缓存 / L2 本地生成路径；
-//     远端下载由 WaterfallGallery.runFallbackChain（步骤 2 /cache/preview/fetch/）
-//     在本地两步都失败时兜底，无需按 includeOnline 分流。
+//     本地模式：<img> 直连 /cache/preview/local/{id}（缓存命中或本地原图生成），
+//     本地阶段失败即占位/重试，不触发远端下载，无需按 includeOnline 分流。
 //   - random / recent-downloads → 'local'（同上一条理由）
-//     这两个虚拟视图的数据源本就是本地已下载图，此前被原样透传，
-//     导致 getPreviewUrl 直接落 /cache/preview/fetch/{id}（在线下载），
-//     跳过 /cache/preview/{id} 的 L1 探测与 /cache/preview/local/{id} 的
-//     原图生成；preview 缓存一冷就必然联网重下图（originals/ 里明明有），
-//     断网时还要先失败一轮才 fallback 回来。
-//   - 其他场景 → 透传 querySource
+//     这两个虚拟视图的数据源本就是本地已下载图；此前被原样透传导致走在线
+//     /fetch 路径，preview 缓存一冷就必然联网重下图（originals/ 里明明有）。
+//   - 其他场景 → 透传 querySource（在线模式）
+//     <img> 先请求 /cache/preview/local/{id}（优先本地缓存/原图生成），
+//     本地阶段 @error 后切到 /cache/preview/fetch/{id} 远端下载兜底。
 //     注意 'my-favorites' 不在此列：/my_favorites/images 无 down_flag 过滤，
-//     确实可能混入未下载图，保持 /fetch/ 直连（统一链本身也能兼容混合场景，
-//     属后续优化项，不在本 PR 范围内）。
+//     确实可能混入未下载图，在线模式的 local → fetch 兜底正好兼容混合场景。
 const waterfallSourceMode = computed(() => {
   if (querySource.value === 'favorites' && favoritesView.value === 'folder-detail') {
     return 'local'

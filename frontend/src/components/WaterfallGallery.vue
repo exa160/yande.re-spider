@@ -154,7 +154,6 @@
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { Loading, Picture, Check, RefreshRight } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import api from '@/api'
 import HeartOverlay from '@/components/HeartOverlay.vue'
 import { useDownloadState } from '@/composables/useDownloadState'
 import { COLUMN_GAP, getColumnCount as calcColumnCount } from '@/composables/columnLayout'
@@ -241,11 +240,12 @@ const loadingImages = ref(new Set())
 const loadedImages = ref(new Set())
 const retryingImages = ref(new Set())
 
-// 自动 fallback 链：与 FolderTile.handlePreviewError 一致
-// fallbackInFlight：同一 image_id 防重入（多个 trigger 同时触发只跑一次链）
-const fallbackInFlight = ref(new Set())
-// previewCacheBuster：fallback 写盘后给 URL 加时间戳让 <el-image> 重新请求 /cache/preview/{id}
-// 用 Map 而非普通对象，确保 Vue 3 响应式追踪（Map.set 触发 reactivity）
+// 预览直连：<img> 直接请求 /cache/preview/local/{id}（缓存命中或本地原图生成），
+// 在线模式本地阶段失败后 @error 切 /cache/preview/fetch/{id} 远端下载兜底；
+// 本地模式只走本地路径，失败即占位/重试。响应直接是图片字节，@load 即显示。
+// previewFallbackStage：imageId -> 'fetch'（仅在线模式本地阶段失败后写入）
+const previewFallbackStage = ref(new Map())
+// previewCacheBuster：仅手动重试时写入时间戳，强制同一 URL 再请求一次
 const previewCacheBuster = ref(new Map())
 
 // 懒加载并发控制：限制同时加载的预览图数量，FIFO 顺序
@@ -400,6 +400,7 @@ watch(() => props.images.length, () => {
     loadingImages.value.clear()
     loadedImages.value.clear()
     retryingImages.value.clear()
+    previewFallbackStage.value.clear()
     previewCacheBuster.value.clear()
     srcEnabled.value.clear()
     loadingQueue.value = []
@@ -704,74 +705,41 @@ const getPreviewUrl = (image) => {
   const cacheBusterTs = previewCacheBuster.value.get(image.id)
   const tsSuffix = cacheBusterTs ? `?ts=${cacheBusterTs}` : ''
 
-  if (props.sourceMode === 'local') {
-    if (image.preview_url) {
-      return `/api/v1/gallery/cache/preview/${image.id}${tsSuffix}`
-    }
-    return `/api/v1/gallery/cache/preview/local/${image.id}${tsSuffix}`
+  // 在线模式的本地阶段失败后，同一个 <img> 请求直接换到 /fetch/{id}
+  const useFetch = props.sourceMode !== 'local'
+    && previewFallbackStage.value.get(image.id) === 'fetch'
+  if (useFetch) {
+    return `/api/v1/gallery/cache/preview/fetch/${image.id}${tsSuffix}`
   }
-  return `/api/v1/gallery/cache/preview/fetch/${image.id}${tsSuffix}`
+  return `/api/v1/gallery/cache/preview/local/${image.id}${tsSuffix}`
 }
 
-// 自动 fallback 链：与 FolderTile.handlePreviewError 一致
-// 步骤 1：/cache/preview/local/{id}（缓存未命中 + 有本地原图 → 从原图生成）
-// 步骤 2：/cache/preview/fetch/{id}（无本地原图 → 远端下载并缓存）
-// 成功通过 previewCacheBuster 触发 <el-image> 重新请求 /cache/preview/{id}
-const runFallbackChain = async (image) => {
-  if (fallbackInFlight.value.has(image.id)) {
-    return 'in_flight'
-  }
-  fallbackInFlight.value.add(image.id)
-
-  try {
-    try {
-      await api.get(`/gallery/cache/preview/local/${image.id}`)
-      previewCacheBuster.value.set(image.id, Date.now())
-      return 'success'
-    } catch (_) {
-      // /local/ 失败（无本地原图或非图片），继续试 /fetch/
-    }
-
-    try {
-      await api.get(`/gallery/cache/preview/fetch/${image.id}`)
-      previewCacheBuster.value.set(image.id, Date.now())
-      return 'success'
-    } catch (_) {
-      return 'failed'
-    }
-  } finally {
-    fallbackInFlight.value.delete(image.id)
-  }
-}
-
-const handleImageError = async (image) => {
+const handleImageError = (image) => {
   // === 关键修复：el-image 在 src='' 时也会触发 @error 事件 ===
   // 此时 src 被懒加载门控为空字符串，是预期状态而非真实加载失败。
-  // 直接 return，跳过 fallback链，避免对被门控的图片发起 /local + /fetch 请求，
-  // 防止 fallback 成功后将图片标记为 loaded，绕过 srcEnabled 门控导致全部加载。
   if (!getPreviewUrl(image)) {
     loadingImages.value.delete(image.id)
     return
   }
 
+  const wasRetrying = retryingImages.value.has(image.id)
   loadingImages.value.delete(image.id)
 
-  // 自动 fallback 链：与 FolderTile.handlePreviewError 一致
-  // 步骤 1：/cache/preview/local/{id}（无网络依赖，本地原图生成）
-  // 步骤 2：/cache/preview/fetch/{id}（远端下载并缓存）
-  // 成功后通过 previewCacheBuster 触发 <el-image> 重新请求 /cache/preview/{id}
-  const result = await runFallbackChain(image)
-
-  if (result === 'success') {
-    // 链路成功：cache-buster 已写入，等待 <el-image> @load 自动重载
-    loadedImages.value.add(image.id)
-    failedImages.value.delete(image.id)
-  } else if (result === 'failed') {
-    failedImages.value.add(image.id)
-    loadedImages.value.delete(image.id)
+  // 在线模式：本地阶段（缓存 + 本地原图生成）失败 → 切远端 /fetch/{id} 再试一次。
+  // 本地模式只允许本地路径，直接进入 FAILED，不触发远端下载。
+  const localStage = previewFallbackStage.value.get(image.id) !== 'fetch'
+  if (props.sourceMode !== 'local' && localStage) {
+    previewFallbackStage.value.set(image.id, 'fetch')
+    loadingImages.value.add(image.id)  // 占住并发槽，等 /fetch 结果
+    return
   }
-  // 'in_flight'：其他 trigger 已在跑，无需更新状态
 
+  retryingImages.value.delete(image.id)
+  failedImages.value.add(image.id)
+  loadedImages.value.delete(image.id)
+  if (wasRetrying) {
+    ElMessage.error('恢复预览图失败')
+  }
   processQueue()  // 释放一个并发槽位，处理队列中下一个
 }
 
@@ -779,7 +747,9 @@ const handleImageLoad = (image) => {
   loadingImages.value.delete(image.id)
   loadedImages.value.add(image.id)
   failedImages.value.delete(image.id)
-  previewCacheBuster.value.delete(image.id)  // 加载成功后清除 cache-buster
+  retryingImages.value.delete(image.id)
+  // 保留手动重试写入的 ?ts=：该 URL 的响应已带 Cache-Control，
+  // 删掉 token 会让 src 变回规范 URL 并额外回源一次。
   processQueue()  // 释放一个并发槽位，处理队列中下一个
 }
 
@@ -787,30 +757,19 @@ const shouldShowRetry = (image) => {
   return failedImages.value.has(image.id) || retryingImages.value.has(image.id)
 }
 
-const handleImageRetry = async (image, event) => {
+const handleImageRetry = (image, event) => {
   if (event) {
     event.stopPropagation()
   }
 
   retryingImages.value.add(image.id)
   failedImages.value.delete(image.id)
+  loadedImages.value.delete(image.id)
+  // 重试重新从本地阶段开始；token 让同一 URL 也能触发一次新请求（绕过失败态）
+  previewFallbackStage.value.delete(image.id)
+  previewCacheBuster.value.set(image.id, Date.now())
   srcEnabled.value.add(image.id)  // 重试时直接启用 src（绕过队列）
   loadingImages.value.add(image.id)
-
-  // 复用自动 fallback 链：先尝试本地生成，再尝试远端下载
-  const result = await runFallbackChain(image)
-
-  retryingImages.value.delete(image.id)
-
-  if (result === 'failed') {
-    failedImages.value.add(image.id)
-    ElMessage.error('恢复预览图失败')
-  } else if (result === 'success') {
-    // 链路成功：cache-buster 已写入，等待 <el-image> @load
-    loadedImages.value.add(image.id)
-    failedImages.value.delete(image.id)
-  }
-  // 'in_flight'：其他 trigger 已在跑
 }
 
 // 使用 IntersectionObserver 监听加载更多元素

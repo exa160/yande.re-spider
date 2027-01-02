@@ -166,14 +166,14 @@ describe('FolderTile', () => {
     const imgs = wrapper.findAll('img')
     expect(imgs.length).toBe(4)
     imgs.forEach((img, i) => {
-      expect(img.attributes('src')).toBe(`/api/v1/gallery/cache/preview/${1000 + i}`)
+      expect(img.attributes('src')).toBe(`/api/v1/gallery/cache/preview/local/${1000 + i}`)
     })
   })
 
   // 预览图 URL 回归：磁贴缩略图必须走同源自愈路由，不能直连 yande_data.preview_url
   // （那是 yande.re 远端 URL，跨域/防盗链 → 加载失败；且旧实现在该分支不追加 ts，
   //   fallback 写盘后 src 永不变化 → 永久失败占位）
-  it('preview_url 为远端 URL 时仍走同源 /cache/preview/{id}', async () => {
+  it('preview_url 为远端 URL 时仍走同源 /cache/preview/local/{id}', async () => {
     const folder = {
       id: 1, name: 'my-favorites', isVirtual: true, local_count: 1,
       preview_images: [{
@@ -189,11 +189,11 @@ describe('FolderTile', () => {
     await flushPromises()
 
     const src = wrapper.find('img').attributes('src')
-    expect(src).toBe('/api/v1/gallery/cache/preview/1000')
+    expect(src).toBe('/api/v1/gallery/cache/preview/local/1000')
     expect(src).not.toContain('yande.re')
   })
 
-  it('fallback 写盘后 src 追加 ?ts= cache-buster（重新请求同源路由）', async () => {
+  it('本地阶段失败后 src 直接切到 /fetch/{id}，二次失败保持兜底结果', async () => {
     const folder = {
       id: 1, name: 'my-favorites', isVirtual: true, local_count: 1,
       preview_images: [{ id: 1000, width: 100, height: 100 }],
@@ -203,14 +203,15 @@ describe('FolderTile', () => {
     const cells = Array.from(wrapper.element.querySelectorAll('[data-image-id]'))
     observerInstances[0].cb(cells.map(el => ({ isIntersecting: true, target: el })))
     await flushPromises()
-    expect(wrapper.find('img').attributes('src')).toBe('/api/v1/gallery/cache/preview/1000')
+    expect(wrapper.find('img').attributes('src')).toBe('/api/v1/gallery/cache/preview/local/1000')
 
-    // 模拟 fallback chain 成功写盘：previewCacheBuster 写入时间戳
-    wrapper.vm.previewCacheBuster.set(1000, 1700000000000)
+    await wrapper.find('img').trigger('error')
     await flushPromises()
+    expect(wrapper.find('img').attributes('src')).toBe('/api/v1/gallery/cache/preview/fetch/1000')
 
-    expect(wrapper.find('img').attributes('src'))
-      .toBe('/api/v1/gallery/cache/preview/1000?ts=1700000000000')
+    await wrapper.find('img').trigger('error')
+    await flushPromises()
+    expect(wrapper.find('img').attributes('src')).toBe('/api/v1/gallery/cache/preview/fetch/1000')
   })
 
   // 虚拟磁贴 preview_images 异步到达时的懒加载回归：
@@ -247,8 +248,8 @@ describe('FolderTile', () => {
     await flushPromises()
 
     const srcs = wrapper.findAll('img').map(img => img.attributes('src'))
-    expect(srcs).toContain('/api/v1/gallery/cache/preview/1000')
-    expect(srcs).toContain('/api/v1/gallery/cache/preview/1001')
+    expect(srcs).toContain('/api/v1/gallery/cache/preview/local/1000')
+    expect(srcs).toContain('/api/v1/gallery/cache/preview/local/1001')
   })
 
   it('随机浏览虚拟磁贴用 ShuffleIcon 交叉箭头图标（不与安全模式的 MagicStick 冲突）', () => {

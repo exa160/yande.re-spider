@@ -62,7 +62,6 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Clock, Picture, StarFilled } from '@element-plus/icons-vue'
 import ShuffleIcon from './ShuffleIcon.vue'
-import api from '@/api'
 
 // 虚拟磁贴的角标 tooltip 文案（我的最爱 / 随机浏览 / 最近下载）
 const VIRTUAL_TILE_TITLES = {
@@ -98,53 +97,26 @@ const props = defineProps({
 
 const emit = defineEmits(['click', 'visible', 'hidden'])
 
-// 预览图 URL：统一走同源 /cache/preview/{id}，与 WaterfallGallery.getPreviewUrl 同源。
-//
-// 为什么不直接用 API 返回的 img.preview_url：
-//   yande_data.preview_url 存的是 yande.re 远端缩略图 URL（DB 原值），
-//   浏览器直连会跨域 / 防盗链失败；且旧实现在该分支从不追加 cache-buster，
-//   handlePreviewError 把缓存写盘后 <img> 的 src 不会变化 → 永久失败占位。
-//
-// 三步自愈链（与 get_preview_for_local / fetch_and_cache_preview 一致）：
-//   1. /cache/preview/{id}      缓存命中直接返回；未命中 404 → @error
-//   2. /cache/preview/local/{id} 有本地原图则生成缩略图写盘
-//   3. /cache/preview/fetch/{id} 无本地原图则按 DB preview_url 在线下载写盘
-// 步骤 2/3 成功后写 previewCacheBuster，让 <img> 带上 ?ts= 重新请求步骤 1。
+// 预览直连：<img> 直接请求 /cache/preview/local/{id}（本地缓存命中或本地原图生成），
+// 本地阶段失败后在 @error 里切到 /cache/preview/fetch/{id}（按 DB preview_url 远端下载并缓存）。
+// 不直连 yande_data.preview_url：那是跨域远端 URL，浏览器直连会失败。
+// 响应由服务端直接返回图片字节，@load 即显示；无需 axios 触发与 ?ts= 重取。
+// imageId -> 'fetch'：本地阶段失败后切远端兜底（收藏夹预览可能混有未下载图）
+const previewFallbackStage = ref(new Map())
+
 const previewUrl = (image) => {
   const imageId = image?.id
-  const ts = imageId !== undefined ? previewCacheBuster.value.get(imageId) : null
-  return `/api/v1/gallery/cache/preview/${imageId}${ts ? `?ts=${ts}` : ''}`
+  if (previewFallbackStage.value.get(imageId) === 'fetch') {
+    return `/api/v1/gallery/cache/preview/fetch/${imageId}`
+  }
+  return `/api/v1/gallery/cache/preview/local/${imageId}`
 }
 
-// fallback chain 防重入：同一 image_id 多个 <img> 同时失败时只触发一次链
-const fallbackInFlight = ref(new Set())
-// cache-buster：fallback 写盘后给 URL 加时间戳让浏览器绕过缓存重新请求 /cache/preview/{id}
-// 用 Map 而非普通对象，确保 Vue 3 响应式追踪（Map.set 触发 reactivity）
-const previewCacheBuster = ref(new Map())
-
-const handlePreviewError = async (imageId) => {
-  if (fallbackInFlight.value.has(imageId)) return
-  fallbackInFlight.value.add(imageId)
-  try {
-    // 步骤 1：尝试本地生成（缓存未命中 + 有本地原图）
-    try {
-      await api.get(`/gallery/cache/preview/local/${imageId}`)
-      // /local/ 成功后文件已写盘，加时间戳让 <img> 重新请求 /cache/preview/{id}
-      previewCacheBuster.value.set(imageId, Date.now())
-      return
-    } catch (_) {
-      // /local/ 失败（无本地原图），继续试 /fetch/
-    }
-    // 步骤 2：尝试远端下载（无本地原图 → 远端下载并缓存）
-    try {
-      await api.get(`/gallery/cache/preview/fetch/${imageId}`)
-      previewCacheBuster.value.set(imageId, Date.now())
-    } catch (_) {
-      // 两步都失败：保持原 broken 图状态，不打扰用户
-    }
-  } finally {
-    fallbackInFlight.value.delete(imageId)
+const handlePreviewError = (imageId) => {
+  if (previewFallbackStage.value.get(imageId) !== 'fetch') {
+    previewFallbackStage.value.set(imageId, 'fetch')
   }
+  // /fetch 也失败：保持原占位/broken 状态，不打扰用户
 }
 
 // 与 WaterfallGallery.vue 保持一致的并发门控模式：
@@ -332,6 +304,7 @@ const setupVisibilityObserver = () => {
 
 // 预览重置后磁贴可能仍在视口内（observer 不会再回调），按代际重新上报可见
 watch(() => props.previewEpoch, () => {
+  previewFallbackStage.value.clear()
   if (isVisible.value) {
     if (visibleTimer) {
       clearTimeout(visibleTimer)
@@ -371,6 +344,7 @@ onUnmounted(() => {
 // 监听 folder 变化，防御性重置内部状态（虽 folder 一般不会变）
 watch(() => props.folder.id, async () => {
   loadingQueue.value = []
+  previewFallbackStage.value.clear()
   srcEnabled.value = new Set()
   visibleIds.value = new Set()
   if (visibleTimer) {

@@ -1,4 +1,5 @@
 import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from random import uniform
@@ -15,6 +16,23 @@ from src.common.utils import configure_proxy_session
 # 图片下载专用线程池，与默认 asyncio executor 隔离
 # 避免慢 HTTP（preview fetch）饿死快 DB 查询（download/tasks、tag_cache）
 _preview_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="preview")
+
+# 预览图 URL 内容确定且由 id 唯一标识；缓存一周并标记 immutable，
+# 让浏览器直接命中本地缓存、不再每次带 ETag 回源校验。
+PREVIEW_CACHE_CONTROL = "public, max-age=604800, immutable"
+
+# 每个线程一条 Session：复用连接池，同时避免跨线程共享 requests.Session
+_session_local = threading.local()
+
+
+def _get_thread_session() -> requests.Session:
+    """获取当前线程复用的 Session（同线程共享连接池，跨线程隔离）。"""
+    session = getattr(_session_local, "session", None)
+    if session is None:
+        session = requests.Session()
+        _session_local.session = session
+    # 每次借用都按当前代理配置刷新，确保运行期修改代理后立即生效
+    return configure_proxy_session(session)
 
 
 def _with_retry_write(method):
@@ -54,7 +72,7 @@ class ImageCache:
         self.PREVIEWS_DIR = path_constant.previews_dir
         self.ORIGINALS_DIR = path_constant.originals_dir
 
-        self._session = configure_proxy_session(requests.Session())
+        self._session = _get_thread_session()
 
     def _ensure_dirs(self):
         self.PREVIEWS_DIR.mkdir(parents=True, exist_ok=True)
